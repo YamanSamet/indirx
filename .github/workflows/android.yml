@@ -3,8 +3,13 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
+  release:
+    types: [published]
+permissions: {}
 jobs:
   build:
+    # A draft can already contain the signed, verified build from main.
+    if: github.event_name != 'release' || (startsWith(github.event.release.tag_name, 'v') && !contains(join(github.event.release.assets.*.name, ','), '.apk'))
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -30,27 +35,53 @@ jobs:
           printf '%s' "$SIGNING_KEYSTORE" | base64 --decode > "$RUNNER_TEMP/indirx-signing.p12"
           echo "INDIRX_SIGNING_STORE=$RUNNER_TEMP/indirx-signing.p12" >> "$GITHUB_ENV"
           echo "INDIRX_SIGNING_PASSWORD=$SIGNING_PASSWORD" >> "$GITHUB_ENV"
-      - run: gradle :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+      - run: gradle :app:testReleaseUnitTest :app:lintRelease :app:assembleRelease
       - name: Save Android test and lint reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: Android-diagnostics
           path: |
-            app/build/reports/tests/testDebugUnitTest/
-            app/build/test-results/testDebugUnitTest/
-            app/build/reports/lint-results-debug.html
+            app/build/reports/tests/testReleaseUnitTest/
+            app/build/test-results/testReleaseUnitTest/
+            app/build/reports/lint-results-release.html
           if-no-files-found: warn
       - name: Check only YouTube and Instagram extractors are enabled
         run: python3 scripts/check_extractors.py
       - name: Verify and prepare installable APK
+        env:
+          TAG_NAME: ${{ github.event.release.tag_name }}
         run: |
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify app/build/outputs/apk/debug/app-debug.apk
-          VERSION=$(jq -er 'select(.applicationId == "com.indirx.app") | .elements[0].versionName' app/build/outputs/apk/debug/output-metadata.json)
+          OUT=app/build/outputs/apk/release
+          TOOLS="$ANDROID_HOME/build-tools/35.0.0"
+          "$TOOLS/apksigner" verify --print-certs "$OUT/app-release.apk"
+          "$TOOLS/aapt" dump badging "$OUT/app-release.apk" > "$RUNNER_TEMP/badging.txt"
+          if grep -q '^application-debuggable' "$RUNNER_TEMP/badging.txt"; then exit 1; fi
+          VERSION=$(jq -er 'select(.applicationId == "com.indirx.app" and .variantName == "release") | .elements[0].versionName' "$OUT/output-metadata.json")
+          if [[ -n "$TAG_NAME" ]]; then test "$TAG_NAME" = "v${VERSION}"; fi
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk "dist/IndirX-${VERSION}.apk"
+          cp "$OUT/app-release.apk" "dist/IndirX-${VERSION}.apk"
+          cd dist
+          sha256sum "IndirX-${VERSION}.apk" > "IndirX-${VERSION}.apk.sha256"
       - uses: actions/upload-artifact@v4
         with:
           name: IndirX-Android-APK
-          path: dist/IndirX-*.apk
+          path: dist/IndirX-*.apk*
           if-no-files-found: error
+  publish:
+    needs: build
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: IndirX-Android-APK
+          path: dist
+      - name: Upload signed APK and checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG_NAME: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG_NAME" dist/*

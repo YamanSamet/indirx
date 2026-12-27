@@ -1,1 +1,7 @@
-İmzalama anahtarı Git deposuna eklenmez. Android 0.2.10'dan itibaren CI, ANDROID_SIGNING_KEYSTORE ve ANDROID_SIGNING_PASSWORD GitHub Actions secrets değerlerinden kalıcı PKCS12 anahtarını geçici olarak geri yükler. Gradle, INDIRX_SIGNING_STORE ve INDIRX_SIGNING_PASSWORD ortam değişkenleriyle bu anahtarı kullanır (alias: indirx). Anahtar ve şifrenin güvenli, depo dışı yedeğini saklayın; anahtarı değiştirmek mevcut kullanıcıların üzerine güncellemesini engeller. Yerel testte ortam değişkenleri yoksa indirx-debug.keystore veya varsayılan debug anahtarı kullanılır; bu yerel APK yayımlanan APK ile imza uyumlu olmayabilir. 0.2.9 ve önceki imzası farklı test APK'ları ilk geçişte elle kurulum gerektirebilir.
+# Android imzalama
+
+GitHub Actions, `ANDROID_SIGNING_KEYSTORE` ve `ANDROID_SIGNING_PASSWORD` gizli değerlerini kullanır. `release` derlemesi için PKCS12 dosyasının yolu `INDIRX_SIGNING_STORE`, parolası `INDIRX_SIGNING_PASSWORD` ile Gradle’a aktarılır. Anahtarın takma adı `indirx` olarak ayarlanmıştır.
+
+Anahtarı ve parolayı depoya eklemeyin. Güvenli bir yedeğini depo dışında tutun. Mevcut bir kurulumun güncellenebilmesi için uygulama kimliği ve imzalama anahtarı aynı kalmalı, sürüm kodu artmalıdır.
+
+İmzalama ayarları olmadan `assembleRelease` imzasız paket oluşturur. Yerel `assembleDebug` derlemesi `test-signing/indirx-debug.keystore` varsa onu, yoksa Android’in varsayılan test anahtarını kullanır. Bu dosyalar dağıtım için kullanılmaz.

@@ -6,6 +6,7 @@ using System.Reflection;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shell;
@@ -169,26 +170,43 @@ public partial class MainWindow : Window
                 if (showSelection)
                 {
                     if (ResultsList.ActualHeight < 30 || ResultsList.ActualHeight > DownloadsViewport.ActualHeight + 2) { resultsLayoutDetail = $"List viewport"; return false; }
+                    var button = Position(SelectAllButton);
+                    var icon = Position(PlaylistIcon);
+                    var title = Position(CollectionTitle);
+                    if (Math.Abs(icon.X - button.X) > 1 || icon.Y + PlaylistIcon.ActualHeight >= button.Y ||
+                        title.X <= icon.X + PlaylistIcon.ActualWidth || title.Y + CollectionTitle.ActualHeight >= button.Y ||
+                        button.Y + SelectAllButton.ActualHeight >= Position(ResultsList).Y)
+                        { resultsLayoutDetail = $"Playlist order: icon={icon}, title={title}, button={button}"; return false; }
+                    var counter = Position(SelectionText);
+                    var gap = counter.X - button.X - SelectAllButton.ActualWidth;
+                    if (Math.Abs(button.X - Position(ResultsList).X) > 1 || gap is <= 0 or > 16 ||
+                        counter.Y >= button.Y + SelectAllButton.ActualHeight || counter.Y + SelectionText.ActualHeight <= button.Y ||
+                        SelectionText.Text != $"{count} içerik • 0 seçili")
+                        { resultsLayoutDetail = $"Playlist header: button={button}, counter={counter}, gap={gap}"; return false; }
                     if (items.Any(item => item.Selected)) return false;
                     SelectAll_Click(this, new RoutedEventArgs());
-                    if (!items.All(item => item.Selected)) return false;
+                    UpdateLayout();
+                    if (!items.All(item => item.Selected) || SelectionText.Text != $"{count} içerik • {count} seçili" ||
+                        Position(SelectAllButton).X != button.X || Position(SelectionText).X != counter.X)
+                        { resultsLayoutDetail = "Playlist selection count or position changed unexpectedly"; return false; }
                     SelectAll_Click(this, new RoutedEventArgs());
                     if (items.Any(item => item.Selected)) return false;
-                    if (count == 500 && !PlaylistWheelMatches()) return false;
+                    if (count == 500 && !PlaylistScrollMatches()) return false;
                 }
                 else
                 {
-                    if (!items.Single().Selected || ResultsList.ItemContainerGenerator.ContainerFromIndex(0) is not ListBoxItem row ||
+                    if (ResultsList.Template.FindName("PART_ScrollViewer", ResultsList) is not ScrollViewer { ComputedVerticalScrollBarVisibility: Visibility.Collapsed } ||
+                        !items.Single().Selected || ResultsList.ItemContainerGenerator.ContainerFromIndex(0) is not ListBoxItem row ||
                         Math.Abs(ResultsList.ActualHeight - row.ActualHeight) > 2) { resultsLayoutDetail = $"Single: list={ResultsList.ActualHeight}, row={(ResultsList.ItemContainerGenerator.ContainerFromIndex(0) as ListBoxItem)?.ActualHeight}, card={DownloadsCard.ActualHeight}"; return false; }
                 }
             }
-            resultsLayoutDetail = "PASS: automatic sizing for 1-7 items, scrolling at 500, return to one item";
+            resultsLayoutDetail = "PASS: automatic sizing for 1-7 items, wheel and right scrollbar at 500, return to one item";
             return true;
         }
         finally { ResetFound(); ClearStatus(); UpdateLayout(); }
     }
 
-    private bool PlaylistWheelMatches()
+    private bool PlaylistScrollMatches(string? preview = null)
     {
         if (ResultsList.Template.FindName("PART_ScrollViewer", ResultsList) is not ScrollViewer scroller)
         {
@@ -196,24 +214,48 @@ public partial class MainWindow : Window
             return false;
         }
         var footerPosition = Position(FooterPanel);
+        var preferencesPosition = Position(PreferencesCard);
+        var headingPosition = Position(PlaylistIcon);
+        var buttonPosition = Position(SelectAllButton);
+        var listHeight = ResultsList.ActualHeight;
+        bool FixedLayout() => Position(FooterPanel) == footerPosition &&
+            Position(PlaylistIcon) == headingPosition && Position(SelectAllButton) == buttonPosition &&
+            Position(PreferencesCard) == preferencesPosition && ResultsList.ActualHeight == listHeight;
         bool Failed(string step)
         {
             resultsLayoutDetail = $"{step}: count={items.Count}, height={ResultsList.ActualHeight}, viewport={scroller.ViewportHeight}, scrollable={scroller.ScrollableHeight}, offset={scroller.VerticalOffset}, footer={footerPosition} -> {Position(FooterPanel)}";
             return false;
         }
-        if (ResultsList.ActualHeight < Math.Max(30, MaxHeight - 430) || scroller.ScrollableHeight <= 0) return Failed("List bounds");
+        if (listHeight < Math.Max(30, MaxHeight - 430) || listHeight > 238 || scroller.ScrollableHeight <= 0) return Failed("List bounds");
         scroller.ScrollToTop(); UpdateLayout();
+        if (scroller.Template.FindName("PART_VerticalScrollBar", scroller) is not ScrollBar { IsVisible: true } bar ||
+            bar.Template.FindName("PART_Track", bar) is not Track { Thumb: { IsVisible: true } thumb } ||
+            Position(bar).X < Position(ResultsList).X + ResultsList.ActualWidth - 24 || thumb.ActualHeight < 23)
+            return Failed("Right scrollbar");
+        var top = Position(thumb).Y;
         var wheel = new MouseWheelEventArgs(Mouse.PrimaryDevice, Environment.TickCount, -120) { RoutedEvent = Mouse.PreviewMouseWheelEvent };
         ResultsList.RaiseEvent(wheel); UpdateLayout();
-        if (!wheel.Handled || scroller.VerticalOffset <= 0 || Position(FooterPanel) != footerPosition) return Failed("Wheel down");
-        scroller.ScrollToEnd(); UpdateLayout();
+        if (!wheel.Handled || scroller.VerticalOffset <= 0 || !FixedLayout()) return Failed("Wheel down");
+        thumb.RaiseEvent(new DragStartedEventArgs(0, 0) { RoutedEvent = Thumb.DragStartedEvent });
+        thumb.RaiseEvent(new DragDeltaEventArgs(0, bar.ActualHeight) { RoutedEvent = Thumb.DragDeltaEvent });
+        thumb.RaiseEvent(new DragCompletedEventArgs(0, bar.ActualHeight, false) { RoutedEvent = Thumb.DragCompletedEvent });
+        UpdateLayout();
+        if (Position(thumb).Y <= top || scroller.VerticalOffset + 1 < scroller.ScrollableHeight ||
+            ResultsList.ItemContainerGenerator.ContainerFromIndex(items.Count - 1) is null || !FixedLayout())
+            return Failed("Drag to last row");
+        if (preview != null) SaveThemePreview(preview.Replace(".detected.png", ".last.png"));
         wheel = new MouseWheelEventArgs(Mouse.PrimaryDevice, Environment.TickCount, -120) { RoutedEvent = Mouse.PreviewMouseWheelEvent };
         ResultsList.RaiseEvent(wheel); UpdateLayout();
-        if (!wheel.Handled || Position(FooterPanel) != footerPosition) return Failed("Wheel at end");
+        if (!wheel.Handled || !FixedLayout()) return Failed("Wheel at end");
         wheel = new MouseWheelEventArgs(Mouse.PrimaryDevice, Environment.TickCount, 120) { RoutedEvent = Mouse.PreviewMouseWheelEvent };
         var bottom = scroller.VerticalOffset;
         ResultsList.RaiseEvent(wheel); UpdateLayout();
-        if (!wheel.Handled || scroller.VerticalOffset >= bottom || Position(FooterPanel) != footerPosition) return Failed($"Wheel up from {bottom}");
+        if (!wheel.Handled || scroller.VerticalOffset >= bottom || !FixedLayout()) return Failed($"Wheel up from {bottom}");
+        if (preview != null)
+        {
+            scroller.ScrollToVerticalOffset(bottom / 2); UpdateLayout();
+            SaveThemePreview(preview.Replace(".detected.png", ".middle.png"));
+        }
         scroller.ScrollToTop(); UpdateLayout();
         return true;
     }
@@ -312,18 +354,23 @@ public partial class MainWindow : Window
     }
 
     private bool ShortScreen => MaxHeight < 540 || (items.Count > 0 && MaxHeight < 615);
-    private bool CompactBrand => items.Count > 4 || ShortScreen;
+    private bool CompactBrand => items.Count > 3 || ShortScreen;
 
     private void FitContent()
     {
         var compact = CompactBrand;
         // Reclaim header space as the list grows; short lists use only their measured height.
-        BrandRow.Height = new GridLength(ShortScreen ? 56 : items.Count switch { <= 4 => 110, 5 => 78, 6 => 52, _ => 56 });
+        BrandRow.Height = new GridLength(ShortScreen ? 56 : items.Count switch { <= 3 => 110, 4 => 78, 5 => 52, _ => 56 });
         BrandPanel.Orientation = compact ? Orientation.Horizontal : Orientation.Vertical;
         BrandTitle.Margin = compact ? new Thickness(10, 0, 0, 0) : new Thickness(0, 2, 0, 0);
         BrandLogo.Width = BrandLogo.Height = compact ? 40 : 64;
         LogoFrame.CornerRadius = new CornerRadius(compact ? 9 : 14);
-        LinkHeading.Visibility = items.Count > 6 || ShortScreen ? Visibility.Collapsed : Visibility.Visible;
+        LinkHeading.Visibility = items.Count > 5 || ShortScreen ? Visibility.Collapsed : Visibility.Visible;
+        // Keep room for the two-line playlist header and seven rows at full height.
+        var tight = playlist && (items.Count >= 7 || ShortScreen);
+        var padding = new Thickness(15, 6, 15, 6);
+        LinkCard.Padding = DownloadsCard.Padding = tight ? padding : new Thickness(15, 10, 15, 10);
+        PreferencesCard.Padding = tight ? padding : new Thickness(15, 13, 15, 13);
         WindowChrome.GetWindowChrome(this)!.CaptionHeight = BrandRow.Height.Value + 10;
     }
 
@@ -362,7 +409,7 @@ public partial class MainWindow : Window
     {
         var text = parent is Button button ? button.Content?.ToString() : (parent as TextBlock)?.Text;
         if (text != null && (text.Contains("İndirme altyapısını güncelle", StringComparison.OrdinalIgnoreCase) ||
-            text.Contains("Yalnızca YouTube ve Instagram bağlantıları", StringComparison.OrdinalIgnoreCase) ||
+            text.Contains("YouTube", StringComparison.OrdinalIgnoreCase) || text.Contains("Instagram", StringComparison.OrdinalIgnoreCase) ||
             text.Contains("Geçmiş yalnızca bu oturumda gösterilir", StringComparison.OrdinalIgnoreCase))) return true;
         for (var i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
             if (HasRemovedText(VisualTreeHelper.GetChild(parent, i))) return true;

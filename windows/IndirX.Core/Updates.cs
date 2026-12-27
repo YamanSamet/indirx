@@ -27,9 +27,9 @@ public static partial class Updates
         {
             if (release.GetProperty("draft").GetBoolean() || release.GetProperty("prerelease").GetBoolean()) continue;
             var tag = release.GetProperty("tag_name").GetString() ?? "";
-            if (!tag.StartsWith("windows-v", StringComparison.Ordinal)) continue;
-            var version = tag[9..];
-            if (!AppVersion().IsMatch(version) || !Newer(version, current)) continue;
+            var version = tag.StartsWith("windows-v", StringComparison.Ordinal) ? tag[9..] :
+                tag.StartsWith('v') ? tag[1..] : "";
+            if (!AppVersion().IsMatch(version) || tag != ReleaseTag(version) || !Newer(version, current)) continue;
             var name = $"IndirX-{version}-Windows-x64-Setup.exe";
             foreach (var asset in release.GetProperty("assets").EnumerateArray())
             {
@@ -47,9 +47,13 @@ public static partial class Updates
     public static bool Newer(string candidate, string current) =>
         Version.TryParse(candidate, out var next) && Version.TryParse(current, out var installed) && next > installed;
 
-    public static bool TrustedUrl(string url, string version, string name) => Uri.TryCreate(url, UriKind.Absolute, out var uri) &&
+    // Starting with v1 both platforms publish their packages on the same release.
+    private static string ReleaseTag(string version) => version.StartsWith("0.", StringComparison.Ordinal) ? $"windows-v{version}" : $"v{version}";
+
+    public static bool TrustedUrl(string url, string version, string name) => AppVersion().IsMatch(version) &&
+        name == $"IndirX-{version}-Windows-x64-Setup.exe" && Uri.TryCreate(url, UriKind.Absolute, out var uri) &&
         uri.Scheme == "https" && uri.Host == "github.com" && uri.IsDefaultPort && uri.UserInfo.Length == 0 && uri.Query.Length == 0 && uri.Fragment.Length == 0 &&
-        uri.AbsolutePath == $"/{Repository}/releases/download/windows-v{version}/{name}";
+        uri.AbsolutePath == $"/{Repository}/releases/download/{ReleaseTag(version)}/{name}";
 
     public static async Task<string> GetJsonAsync(HttpClient client, string url, CancellationToken token)
     {

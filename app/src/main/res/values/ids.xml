@@ -12,9 +12,7 @@
     <item name="content_action" type="id" />
     <item name="download_preferences" type="id" />
     <item name="select_all" type="id" />
-    <item name="page_previous" type="id" />
-    <item name="page_next" type="id" />
-    <item name="page_indicator" type="id" />
+    <item name="selection_count" type="id" />
     <item name="choose_folder" type="id" />
     <item name="choose_format" type="id" />
     <item name="progress_percent" type="id" />

@@ -1,54 +1,48 @@
-# İndirX 0.2.28 — Windows masaüstü projesi
+# İndirX 1.0.0 · Windows
 
-**[Setup.exe indir](https://github.com/YamanSamet/indirx/releases/download/windows-v0.2.28/IndirX-0.2.28-Windows-x64-Setup.exe)** · [Portable.exe](https://github.com/YamanSamet/indirx/releases/download/windows-v0.2.28/IndirX-0.2.28-Windows-x64-Portable.exe) · [Sürüm kaynak kodunu indir](https://github.com/YamanSamet/indirx/archive/refs/tags/windows-v0.2.28.zip)
+İndirX, videoları veya yalnızca seslerini seçtiğin klasöre kaydeden Türkçe bir masaüstü uygulamasıdır. Tek bir bağlantıyla çalışabilir, bir çalma listesinden birkaç öğeyi seçebilir veya tüm listeyi sırayla indirebilirsin.
 
-Windows 10 **22H2 (19045)** / Windows 11, **x64** için bağımsız WPF masaüstü uygulaması. Android APK'sını veya emülatör kullanmaz. .NET 10 çalışma ortamı, yt-dlp, FFmpeg/ffprobe ve YouTube için Deno kurulumun içinde gelir; ayrıca Python, Java veya .NET kurmak gerekmez.
+## Kurulum
 
-## Özellikler
+Windows 10 22H2 (19045) veya Windows 11 ve x64 işlemci gerekir. Her iki paket de .NET çalışma ortamını, yt-dlp, FFmpeg, ffprobe ve Deno’yu içerir.
 
-- Pencerenin genişliği 760 birimdir. Yüksekliği sonuçlara göre otomatik olarak en fazla 660 birime çıkar. Bağlantının altında sonuçlar, ardından biçim ve klasör tercihleri ile İndir düğmesi yer alır. Uzun listeler sonuç panelinde kaydırılır.
-- Logonun veya ses dalgasının üzerinden sürükleyerek pencereyi taşıyabilirsin. EXE/Setup, kısayollar ve görev çubuğu Android sürümüyle aynı logoyu kullanır.
-- Video ve ses seçenekleri, biçim menüsü, içerik listesi, uyarılar ve onay pencereleri koyu temayı kullanır. İndirme ilerlemesi bilindiğinde yüzde olarak da gösterilir.
+| Paket | Nasıl kullanılır? |
+| --- | --- |
+| [Windows Setup](https://github.com/YamanSamet/indirx/releases/download/v1.0.0/IndirX-1.0.0-Windows-x64-Setup.exe) | Kurulum sihirbazını çalıştır. Başlat menüsüne kısayol eklenir. Masaüstü kısayolu isteğe bağlıdır. |
+| [Windows Portable](https://github.com/YamanSamet/indirx/releases/download/v1.0.0/IndirX-1.0.0-Windows-x64-Portable.exe) | EXE dosyasını doğrudan aç. İlk açılışta dosyalar `%LOCALAPPDATA%\IndirX\Portable` altına çıkarılır. |
 
-- Uygulama **YouTube** ve **Instagram** bağlantılarını destekler. TikTok ve diğer siteler hem bağlantı kabulünde hem yt-dlp çözücü seçiminde kapalıdır.
-- Video veya çalma listesi bulma; tek içerik doğrudan, listeler tek tek veya topluca seçilerek indirilir. İlk sürümde liste başına en fazla 500 içerik aranır.
-- Bağlantı alanındayken **Enter** tuşuna bas veya **İçerikleri bul** düğmesine tıkla. Arama tamamlandıktan sonra seçili içerikleri **İndir** ile kaydedebilirsin. Bağlantı değişirse sonuçlar temizlenir. Geçerli seçim yokken ve işlem sürerken **İndir** devre dışı kalır.
-- Video: MP4, MKV, WEBM, MOV, AVI, FLV. Ses: MP3, M4A, FLAC, OPUS, OGG, WAV, AAC, ALAC. Kalite kaynakla sınırlıdır; dönüşüm kaliteyi artırmaz.
-- Destekleyen ses biçimlerinde mevcut kapak görseli ve metadata ekleme isteği.
-- Gerçek ilerleme, iptal ve dönüştürme; bir içerik başarısız olsa da kalan kuyruk devam eder.
-- Windows klasör seçicisi; varsayılan `Kullanıcı\Downloads\IndirX`. Başlık tabanlı dosya adı, aynı ad varsa `(2)` eki; mevcut dosyalar silinmez.
-- Geçmiş yalnızca bu uygulama işleminin belleğinde tutulur. Kapatıp açınca önceki indirmeler veya bağlantılar geri gelmez. Yalnızca klasör/biçim tercihleri `%LOCALAPPDATA%\IndirX\settings.json` içinde saklanır.
-- Açılışta ve etkin kullanımda altı saat arayla resmî yt-dlp ve Windows uygulama sürümü otomatik denetlenir. Kullanıcı onaylarsa altyapı güncellenir; uygulama paketi HTTPS, boyut ve SHA-256 ile doğrulanıp Setup açılır. Kurulu uygulamanın özel kurulum konumu korunur; portable sürüm için Setup ayrı kurulum oluşturur. İşlem sürerken kurulum başlatılmaz; uygulama yüklemesi öncesi İndirX kapanır. Çevrimdışıyken indirme kullanımı engellenmez. FFmpeg/Deno yeni uygulama paketiyle güncellenir.
-- İndirme önce uygulamanın özel geçici klasöründe yapılır, başarıyla tamamlanınca seçilen klasöre kopyalanır. İptalde uygulamanın oluşturduğu yarım kopya silinir; tamamlanmış dosyalar korunur.
+Paketlerde Authenticode imzası yoktur. Windows SmartScreen bu nedenle uyarı gösterebilir. Dosyayı [resmî sürüm sayfasından](https://github.com/YamanSamet/indirx/releases/tag/v1.0.0) al. PowerShell’de `Get-FileHash .\DOSYA_ADI.exe -Algorithm SHA256` komutunu kendi dosya adınla çalıştırıp sonucu aynı adlı `.sha256` dosyasıyla karşılaştırabilirsin.
 
-## Kurulum ve kaldırma
+## İlk indirme
 
-GitHub Releases içindeki **IndirX-0.2.28-Windows-x64-Setup.exe** dosyasını çalıştır. Kullanıcı başına `%LOCALAPPDATA%\Programs\IndirX` konumuna kurulur; yönetici izni gerektirmez. Önceki Windows sürümüyle aynı kurulum kimliği kullanılır; aynı konuma kurarak güncellenebilir. Başlat menüsü ve isteğe bağlı masaüstü kısayolu eklenir. Windows Ayarlar → Yüklü uygulamalar üzerinden kaldırılır. Kaldırma medya dosyalarını silmez. Tercihler de güncelleme için korunur. Windows, önceden sabitlenmiş eski kısayolun simgesini önbellekten gösterirse kısayolu kaldırıp tekrar sabitlemek gerekebilir.
+1. Bağlantıyı üst alana yapıştır. **İçerikleri bul** düğmesine tıkla veya **Enter** tuşuna bas.
+2. Tek içerik otomatik seçilir. Birden fazla sonuç varsa kutuları işaretle. **Tümünü seç**, ekranın dışında kalan sonuçları da kapsar. **Tümünü kaldır** seçimleri temizler.
+3. **Video** ya da **Ses** seçeneğini ve dosya biçimini belirle. Bu tercihleri bağlantıyı eklemeden önce de yapabilirsin. Uygulama ses ve video için son seçtiğin biçimleri ayrı ayrı hatırlar.
+4. Kayıt yerini kontrol et. Varsayılan klasör `%USERPROFILE%\Downloads\IndirX` dizinidir. Başka bir konum için **Kayıt klasörünü seç** düğmesine tıkla.
+5. Alttaki indirme düğmesine tıkla. İşlem sürerken ilerlemeyi izleyebilir veya **İptal** ile durdurabilirsin. Kaydı tamamlanan dosyalar korunur.
 
-Setup ve uygulama **Authenticode imzalı değildir**. Windows SmartScreen bilinmeyen yayıncı uyarısı gösterebilir. Yalnızca kendi güvenilir GitHub yayınının dosyasını kullan; sağlanan `.sha256` ile hash karşılaştır. Antivirüsü kapatmak gerekmez. 32 bit Windows ve yerel ARM64 paketi sunulmaz.
+Pencerenin genişliği 760 birimdir. Yüksekliği içeriğe ve kullanılabilir ekran alanına göre en fazla 660 birime çıkar. Uzun listede fare tekerleğini veya sağdaki çubuğu kullan. Seçimlerin korunur. Windows sürümü bir çalma listesinin ilk 500 öğesini tarar.
 
-**Portable.exe** dosyasını doğrudan çalıştır. Program ve araçlar ilk açılışta otomatik olarak `%LOCALAPPDATA%\IndirX\Portable` altına açılır. Ayarlar kullanıcı profilinde saklanır.
+- **Video:** MP4, MKV, WEBM, MOV, AVI, FLV.
+- **Ses:** MP3, M4A, FLAC, OPUS, OGG, WAV, AAC, ALAC.
 
-## Kaynak ve derleme
+Kalite kaynağa bağlıdır. Dosya seçilen biçime dönüştürülürken geçici disk alanı gerekir. Aynı adla kayıt varsa yeni dosyanın adına `(1)`, `(2)` gibi bir sayı eklenir. Bir öğede hata olursa indirme kuyruktaki sonraki öğeyle devam eder.
 
-Geliştirme için .NET **10 SDK** ve Windows gerekir. Visual Studio'nun WPF desteği veya komut satırı kullanılabilir. `IndirX.slnx` çözümü veya `IndirX.Windows/IndirX.Windows.csproj` açılabilir.
+## Tercihler ve güncellemeler
+
+- Biçim ve klasör tercihleri `%LOCALAPPDATA%\IndirX\settings.json` içinde saklanır. Uygulama bağlantı ve indirme geçmişini oturumlar arasında tutmaz.
+- İndirX açılışta ve etkin kullanım sırasında uygulama ve indirme aracı güncellemelerini denetler. Kurulum için onay ister. Uygulama güncellemesinde Setup dosyasının adresi, boyutu ve SHA-256 değeri kontrol edilir.
+- Portable kullanırken uygulama güncellemesini kabul etmek Setup’ı başlatır. Kurulumsuz devam etmek için yeni Portable dosyasını indir.
+- Kurulu sürümü Windows **Ayarlar → Uygulamalar** bölümünden kaldırabilirsin. Kaldırma işlemi indirdiğin medyayı silmez.
+
+## Kaynaktan derleme
+
+Windows’ta .NET 10 SDK ile depo kökünden çalıştır:
 
 ```powershell
-# Depo kökünden: testler, self-contained yayın ve portable paket
 powershell -ExecutionPolicy Bypass -File windows/build.ps1
-
-# Inno Setup 6 kuruluysa Setup ve kur/kaldır testleri de çalışır
-powershell -ExecutionPolicy Bypass -File windows/build.ps1 -Installer
 ```
 
-Çıktılar: `artifacts/windows/dist/`. İndirilen üçüncü taraf araçlar `tools.lock.json` SHA-256 değerleriyle doğrulanır; EXE dosyaları Git'e eklenmez. Eski upstream dağıtımı kaldırılmışsa kilit dosyasını güvenilir yeni sürüm ve gerçek hashlerle güncellemek gerekir. `IndirX.Core` URL denetimi, komut oluşturma, çözümleme, güvenli dosya kopyalama ve işlem yönetimini arayüzden ayırır. `IndirX.Tests` haricî test paketi gerektirmeyen, başarısızlıkta sıfırdan farklı kod döndüren çevrimdışı test programıdır.
+Setup üretmek ve kurulum, açılış ve kaldırma testlerini çalıştırmak için Inno Setup 6 kurulu bir sistemde `-Installer` ekle. Çıktılar `artifacts/windows/dist/` altına yazılır. Araç sürümleri, kaynak adresleri ve SHA-256 değerleri `windows/tools.lock.json` içinde sabitlenmiştir.
 
-`.github/workflows/windows.yml` Windows üzerinde test/derleme yapar, araçları ve gerçek WPF açılışını sınar, Setup oluşturur, sessiz kurulum ve kaldırmayı dener. `windows-v0.2.7` gibi Windows sürüm etiketinin yayınında dosyalar otomatik eklenir. Android sürümü/etiketi değiştirilmez.
-
-`generate-branding.ps1`, Android'in mevcut `app/src/main/res/drawable/logo.xml` dosyasını okuyup PNG, 16–256 px çok boyutlu ICO ve kurulum görsellerini üretir. Görseller elle yeniden çizilmez; oluşturulan `Assets/` dosyaları Git'e eklenmez. WPF derlemesi bu betiği otomatik çalıştırır. `check-branding.ps1`, EXE ve Setup'ın gerçek yerel simge kaynaklarını çıkarıp üretilen Android simgesiyle karşılaştırır; arayüz testleri merkezleme/iki satırlı yerleşimi ve yerel koyu başlık çubuğu özniteliklerini denetler. `.window.png` görüntüleri pencere başlık çubuğunu da içerir.
-
-## Test sınırları ve lisans
-
-Çevrimdışı testler gerçek internet videosunun indirilebildiğini kanıtlamaz. YouTube/Instagram erişimi; özel içerik, giriş, bölge, ağ ve platform değişikliklerine bağlıdır. Bu uygulama bunları aşmak için hesap veya tarayıcı çerezi almaz. İnternet/platform indirmeleri ve fiziksel bilgisayarda etkileşimli kullanım ayrıca doğrulanmalıdır. Uzun dönüştürmeler ve büyük listeler yeterli disk alanı gerektirir. Zorla kapatma sonrasında özel geçici klasörde artakalan dosyalar olabilir; kuyruk otomatik sürdürülmez.
-
-Kaynak GPL-3.0-or-later. Paketlenen araçların ek lisans ve kaynak referansları `THIRD_PARTY_NOTICES.md` içindedir. Doğrulama sonuçları `../DOGRULAMA.md` dosyasına kaydedilir.
+[Proje ve destek](https://github.com/YamanSamet/indirx) · [Doğrulama](https://github.com/YamanSamet/indirx/blob/v1.0.0/DOGRULAMA.md) · [Üçüncü taraf lisansları](https://github.com/YamanSamet/indirx/blob/v1.0.0/windows/THIRD_PARTY_NOTICES.md)

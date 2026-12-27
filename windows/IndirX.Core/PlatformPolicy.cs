@@ -4,9 +4,8 @@ namespace IndirX.Core;
 
 public static class PlatformPolicy
 {
-    public const string DisplayName = "YouTube · Instagram";
     public const string Extractors = "youtube.*,instagram.*";
-    public const string Error = "Yalnızca YouTube veya Instagram bağlantısı kullan.";
+    public const string Error = "Bu bağlantı desteklenmiyor. Video veya çalma listesi bağlantısını kontrol et.";
     private static readonly string[] Domains = ["youtube.com", "youtu.be", "instagram.com"];
 
     public static bool Accepts(string value) =>

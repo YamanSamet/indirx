@@ -16,6 +16,7 @@ import android.text.style.ForegroundColorSpan
 import android.text.style.RelativeSizeSpan
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.widget.*
 import androidx.core.view.isVisible
@@ -160,7 +161,7 @@ internal class DownloadUi(private val context: Activity) {
         }, 4)
     }
 
-    private fun section(id: Int, icon: Int, title: TextView, note: String? = null) = row(stack = true).apply {
+    private fun section(id: Int, icon: Int, title: TextView) = row(stack = true).apply {
         this.id = id
         background = raised(0xff202e46.toInt(), 0xff151e2f.toInt(), 0xff526783.toInt(), 0xff060d19.toInt(), 18)
         elevation = dp(3).toFloat()
@@ -176,7 +177,6 @@ internal class DownloadUi(private val context: Activity) {
                 maxLines = 2
                 ellipsize = TextUtils.TruncateAt.END
             }, gap = 10)
-            if (note != null && !largeText) addView(text(note, 12f, muted))
         })
         root.add(this, 12)
     }
@@ -208,30 +208,14 @@ internal class DownloadUi(private val context: Activity) {
     val find = button("İçerikleri bul", R.drawable.ic_search, primary = true).apply { id = R.id.content_action }
     val collectionName = text("Bulunan içerikler", 17f).apply { id = R.id.collection_name }
     val contentSection: LinearLayout
-    val count = text("", 13f, muted)
+    val count = text("", 13f, muted).apply { id = R.id.selection_count }
     val selectAll = button("Tümünü seç").apply { id = R.id.select_all }
-    val selectionRow = row(largeText).apply {
-        share(count)
-        share(selectAll, .86f, 8)
+    val selectionRow = row().apply {
+        layoutDirection = View.LAYOUT_DIRECTION_LTR
+        share(selectAll, .86f)
+        share(count, gap = 10)
     }
-    val results = row(stack = true).apply { id = R.id.found_results }
-    private val visibleChecks = mutableListOf<CheckBox>()
-    fun resetPage() {
-        visibleChecks.clear()
-        results.removeAllViews()
-    }
-
-    fun checkPage(checked: Boolean) {
-        visibleChecks.forEach { it.isChecked = checked }
-    }
-    val previous = button("Önceki").apply { id = R.id.page_previous }
-    val next = button("Sonraki").apply { id = R.id.page_next }
-    val pageNumber = text("", 13f, muted).apply { id = R.id.page_indicator; gravity = Gravity.CENTER }
-    val pager = row().apply {
-        share(previous)
-        share(pageNumber)
-        share(next)
-    }
+    val results = ResultList(context)
     val status = text("", 16f).apply { id = R.id.download_status_text; typeface = medium }
     val percent = text("", 16f, accent).apply { id = R.id.progress_percent; typeface = medium }
     val detail = text("", 14f, muted).apply { id = R.id.download_detail }
@@ -278,7 +262,7 @@ internal class DownloadUi(private val context: Activity) {
 
     init {
         brand()
-        section(R.id.link_section, R.drawable.ic_link, text("Bağlantı ekle", 17f), "YouTube · Instagram").apply {
+        section(R.id.link_section, R.drawable.ic_link, text("Bağlantı ekle", 17f)).apply {
             add(link, 10)
             add(row(largeText).apply {
                 share(paste)
@@ -290,8 +274,7 @@ internal class DownloadUi(private val context: Activity) {
             collectionName.maxLines = Int.MAX_VALUE
             add(downloadStatus, 12)
             add(selectionRow, 6)
-            add(results, 3)
-            add(pager, 10)
+            add(results, 9)
         }
         section(R.id.download_preferences, R.drawable.ic_preferences, text("İndirme tercihleri", 17f)).apply {
             val tabs = row().apply {
@@ -319,60 +302,95 @@ internal class DownloadUi(private val context: Activity) {
         }, 14)
     }
 
-    fun addResult(item: MediaItem, selected: Boolean, onChange: ((Boolean) -> Unit)? = null) {
-        val duration = item.duration.takeUnless { it.isBlank() || it == "Video / ses" }
-        // Wrap long titles at the actual available width, retaining the full text at any font scale.
-        val durationLabel = duration?.let { text(it, 13f, muted) }
-        val card = row().apply {
-            minimumHeight = dp(52)
-            setPadding(dp(7), 0, dp(11), 0)
-        }
-        fun highlight(checked: Boolean) {
-            card.background = if (checked) surface(0xff2a4065.toInt(), 0xff223553.toInt(), 10, 0xff5173a9.toInt())
-                else surface(field, radius = 10, stroke = 0xff2a3c57.toInt())
-        }
-        highlight(selected)
-        if (onChange != null) {
-            val check = CheckBox(context).apply {
-                isChecked = selected
-                buttonTintList = ColorStateList.valueOf(accent)
-                minHeight = dp(52)
-                textSize = 15f
-                isSingleLine = false
-                maxLines = Int.MAX_VALUE
-                ellipsize = null
-                text = item.title
-                setTextColor(ink)
-                setPadding(dp(6), dp(9), dp(6), dp(9))
-                setOnCheckedChangeListener { _, checked -> highlight(checked); onChange(checked) }
+    fun showResults(items: List<MediaItem>, playlist: Boolean, selected: Set<Int>, onChange: (Int, Boolean) -> Unit) {
+        results.setPadding(0, 0, 0, 0)
+        results.adapter = object : BaseAdapter() {
+            override fun getCount() = items.size
+            override fun getItem(position: Int) = items[position]
+            override fun getItemId(position: Int) = position.toLong()
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                val view = convertView as? ResultRow ?: ResultRow(playlist)
+                view.bind(items[position], position in selected) { onChange(position, it) }
+                return view
             }
-            if (duration != null && durationLabel != null) {
-                card.addOnLayoutChangeListener { view, left, _, right, _, oldLeft, _, oldRight, _ ->
-                    if (right - left == oldRight - oldLeft) return@addOnLayoutChangeListener
-                    val available = view.width - view.paddingLeft - view.paddingRight -
-                        check.compoundPaddingLeft - check.compoundPaddingRight - durationLabel.paint.measureText(duration)
-                    val stack = check.paint.measureText(item.title) > available || '\n' in item.title
-                    if (stack == durationLabel.isVisible) {
-                        durationLabel.isVisible = !stack
-                        check.text = if (stack) SpannableString("${item.title}\n$duration").apply {
-                            setSpan(ForegroundColorSpan(muted), item.title.length + 1, length, 0)
-                            setSpan(RelativeSizeSpan(.86f), item.title.length + 1, length, 0)
-                        } else item.title
-                    }
+        }
+    }
+
+    fun refreshSelection() {
+        (results.adapter as? BaseAdapter)?.notifyDataSetChanged()
+    }
+
+    private inner class ResultRow(playlist: Boolean) : LinearLayout(context) {
+        private val duration = text("", 13f, muted)
+        private val normal = surface(field, radius = 10, stroke = 0xff2a3c57.toInt())
+        private val highlighted = surface(0xff2a4065.toInt(), 0xff223553.toInt(), 10, 0xff5173a9.toInt())
+        private val label = if (playlist) CheckBox(context).apply {
+            buttonTintList = ColorStateList.valueOf(accent)
+            minHeight = results.rowHeight
+            textSize = 15f
+            isSingleLine = false
+            maxLines = Int.MAX_VALUE
+            ellipsize = null
+            setTextColor(ink)
+            setPadding(dp(6), dp(9), dp(6), dp(9))
+        } else text("").apply { setPadding(0, dp(9), dp(6), dp(9)) }
+        private var title = ""
+        private var stacked: CharSequence = ""
+
+        init {
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = results.rowHeight
+            setPadding(dp(7), 0, dp(11), 0)
+            if (playlist) {
+                setOnClickListener { label.performClick() }
+                importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+            } else {
+                addView(ImageView(context).apply {
+                    setImageResource(R.drawable.ic_video)
+                    setColorFilter(accent)
+                }, dp(28), dp(20))
+            }
+            share(label, gap = if (playlist) 0 else 6)
+            addView(duration)
+        }
+
+        private fun highlight(checked: Boolean) {
+            background = if (checked) highlighted else normal
+        }
+
+        fun bind(item: MediaItem, selected: Boolean, onChange: (Boolean) -> Unit) {
+            val time = item.duration.takeUnless { it == "Video / ses" }.orEmpty()
+            if (title != item.title || duration.text != time) {
+                title = item.title
+                label.text = title
+                duration.text = time
+                duration.isVisible = time.isNotBlank()
+                stacked = if (label is CheckBox && duration.isVisible) SpannableString("$title\n$time").apply {
+                    setSpan(ForegroundColorSpan(muted), title.length + 1, length, 0)
+                    setSpan(RelativeSizeSpan(.86f), title.length + 1, length, 0)
+                } else title
+            }
+            highlight(selected)
+            if (label is CheckBox) {
+                label.setOnCheckedChangeListener(null)
+                label.isChecked = selected
+                label.jumpDrawablesToCurrentState()
+                label.setOnCheckedChangeListener { _, checked -> highlight(checked); onChange(checked) }
+            }
+        }
+
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            // Measure before ListView decides how many rows fit, including a recycled long title.
+            if (label is CheckBox && duration.text.isNotBlank()) {
+                val available = MeasureSpec.getSize(widthMeasureSpec) - paddingLeft - paddingRight -
+                    label.compoundPaddingLeft - label.compoundPaddingRight - duration.paint.measureText(duration.text.toString())
+                val stack = label.paint.measureText(title) > available || '\n' in title
+                if (stack == duration.isVisible) {
+                    duration.isVisible = !stack
+                    label.text = if (stack) stacked else title
                 }
             }
-            visibleChecks.add(check)
-            card.share(check)
-            card.setOnClickListener { check.performClick() }
-            card.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        } else {
-            card.addView(ImageView(context).apply {
-                setImageResource(R.drawable.ic_video)
-                setColorFilter(accent)
-            }, dp(28), dp(20))
-            card.share(text(item.title).apply { setPadding(0, dp(9), dp(6), dp(9)) }, gap = 6)
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
         }
-        if (durationLabel != null) card.addView(durationLabel)
-        results.add(card, 6)
     }
 }

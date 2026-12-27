@@ -20,7 +20,6 @@ import org.json.JSONObject
 class MainActivity : Activity() {
     companion object {
         internal var updateBackendFactory: (Context) -> UpdateBackend = { GitHubUpdates(it) }
-        private const val PAGE_SIZE = 5
         private const val PICK_FOLDER = 41
         private const val PICK_AND_DOWNLOAD = 44
     }
@@ -34,9 +33,8 @@ class MainActivity : Activity() {
     private lateinit var ui: DownloadUi
     private val link get() = ui.link
     private var items: List<MediaItem> = emptyList()
-    // Keep selection independent of the visible page, including repeated URLs.
+    // The list recycles rows. Selection belongs to the original index, even for repeated URLs.
     private val selected = mutableSetOf<Int>()
-    private var pageIndex = 0
     private var resultsTitle = "Bulunan içerikler"
     private var isPlaylist = false
     private var videoFormat = 8
@@ -90,11 +88,9 @@ class MainActivity : Activity() {
         ui.selectAll.setOnClickListener {
             val select = selected.size < items.size
             if (select) selected.addAll(items.indices) else selected.clear()
-            ui.checkPage(select)
+            ui.refreshSelection()
             updateCount()
         }
-        ui.previous.setOnClickListener { changePage(-1) }
-        ui.next.setOnClickListener { changePage(1) }
         ui.allHistory.setOnClickListener {
             AlertDialog.Builder(this).setTitle("İndirme ayrıntıları")
                 .setMessage(DownloadState.history.trimEnd()).setPositiveButton("Kapat", null).show()
@@ -224,35 +220,9 @@ class MainActivity : Activity() {
         resultsTitle = "Bulunan içerikler"
         items = emptyList()
         selected.clear()
-        pageIndex = 0
-        ui.resetPage()
+        ui.results.adapter = null
     }
 
-    private fun changePage(delta: Int) {
-        val target = pageIndex + delta
-        if (target * PAGE_SIZE !in items.indices) return
-        pageIndex = target
-        renderPage()
-        scrollToFound()
-    }
-
-    private fun renderPage() {
-        ui.resetPage()
-        val start = pageIndex * PAGE_SIZE
-        val end = minOf(start + PAGE_SIZE, items.size)
-        for (index in start until end) {
-            if (isPlaylist) {
-                ui.addResult(items[index], index in selected) { checked ->
-                    val changed = if (checked) selected.add(index) else selected.remove(index)
-                    if (changed) updateCount()
-                }
-            } else ui.addResult(items[index], true)
-        }
-        ui.previous.isEnabled = pageIndex > 0
-        ui.next.isEnabled = end < items.size
-        ui.pageNumber.text = "${pageIndex + 1} / ${(items.size + PAGE_SIZE - 1) / PAGE_SIZE}"
-        updateCount()
-    }
     private fun inspect() {
         if (updateBusy()) return
         val url = link.text.toString().trim()
@@ -290,7 +260,11 @@ class MainActivity : Activity() {
         items = found.items
         if (isPlaylist && found.title.isNotBlank()) resultsTitle = found.title
         if (!isPlaylist) selected.addAll(items.indices)
-        renderPage()
+        ui.showResults(items, isPlaylist, selected) { index, checked ->
+            val changed = if (checked) selected.add(index) else selected.remove(index)
+            if (changed) updateCount()
+        }
+        updateCount()
         refreshDownloadUi()
         scrollToFound()
     }
@@ -331,7 +305,6 @@ class MainActivity : Activity() {
         })
         ui.results.isVisible = showItems
         ui.selectionRow.isVisible = showItems && isPlaylist
-        ui.pager.isVisible = showItems && items.size > PAGE_SIZE
         ui.downloadStatus.isVisible = showOperation
         ui.cancel.isVisible = running
         if (showOperation) with(ui) {

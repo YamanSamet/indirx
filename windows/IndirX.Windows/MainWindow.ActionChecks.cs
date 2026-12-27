@@ -86,7 +86,7 @@ public partial class MainWindow
             CompleteFind(new MediaResult(collection.Title, longer, true), linkRevision);
             items[0].Selected = items[6].Selected = true;
             UpdateLayout();
-            if (!LayoutMatchesRequest() || !PlaylistWheelMatches() ||
+            if (!LayoutMatchesRequest() || !PlaylistScrollMatches(detectedPreview) ||
                 !FormatBox.IsEnabled || !items[0].Selected || !items[6].Selected ||
                 !DownloadMatches(true, true, "2 içerik indir")) return false;
             if (detectedPreview != null) SaveThemePreview(detectedPreview.Replace(".detected.png", ".long.png"));

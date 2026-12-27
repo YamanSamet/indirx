@@ -4,12 +4,15 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Looper
+import android.os.SystemClock
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ListView
 import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
@@ -116,6 +119,7 @@ class MainActivityTest {
         val activity = launch()
         for (playlist in listOf(false, true)) {
             showMedia(activity, playlist)
+            layoutPhone(activity)
             assertSinglePanel(activity)
             assertEquals(View.VISIBLE, activity.findViewById<View>(R.id.found_contents).visibility)
             assertEquals(View.VISIBLE, activity.findViewById<View>(R.id.found_results).visibility)
@@ -127,17 +131,17 @@ class MainActivityTest {
         }
     }
 
-    @Test fun resultsGrowWithEachRowAndShrinkForTheLastPageOrASingleAvailableItem() {
+    @Test @Config(qualifiers = "w480dp-h820dp-mdpi")
+    fun resultsGrowOnlyUntilTheViewportIsFullAndShrinkForASingleAvailableItem() {
         val activity = launch()
         val link = activity.findViewById<EditText>(R.id.link_input)
         val found = activity.findViewById<ViewGroup>(R.id.found_contents)
-        val rows = activity.findViewById<ViewGroup>(R.id.found_results)
-        val next = activity.findViewById<Button>(R.id.page_next)
+        val rows = activity.findViewById<ListView>(R.id.found_results)
         val all = activity.findViewById<Button>(R.id.select_all)
         val download = activity.findViewById<Button>(R.id.start_download)
         val url = "https://www.youtube.com/playlist?list=PLtest"
         link.setText(url)
-        val items = (1..6).map { MediaItem("Video $it", url, "2:25") }
+        val items = (1..500).map { MediaItem("Video $it", url, "2:25") }
         fun show(count: Int, playlist: Boolean = true): Int {
             activity.displayFound(MediaResult("Liste", items.take(count), playlist))
             layoutPhone(activity)
@@ -149,25 +153,36 @@ class MainActivityTest {
         assertEquals(single, show(1))
         assertEquals(1, rows.childCount)
         assertFalse(all.isShown)
-        assertFalse(next.isShown)
+        assertFalse(rows.canScrollList(1))
+        assertEquals(0, rows.paddingRight)
         assertTrue(download.isEnabled)
         var previousHeight = single
         for (count in 2..5) {
             val height = show(count)
-            assertEquals(count, rows.childCount)
-            assertTrue(height > previousHeight)
-            assertFalse(next.isShown)
+            assertEquals(count, rows.count)
+            assertTrue("$count items: $height after $previousHeight, viewport=${rows.height}", height > previousHeight)
+            // Some font metrics make even a single-line row taller than the 52 dp minimum.
+            val content = count * rows.getChildAt(0).height + (count - 1) * rows.dividerHeight
+            assertEquals(minOf(284, content), rows.height)
+            assertEquals(content > 284, rows.canScrollList(1))
             previousHeight = height
         }
         val full = show(6)
-        assertTrue(next.isShown)
-        assertEquals(5, rows.childCount)
-        next.performClick()
+        assertEquals(previousHeight, full)
+        assertEquals(full, show(500))
+        assertEquals(500, rows.count)
+        assertTrue(rows.childCount in 1..5)
+        assertTrue(rows.canScrollList(1))
+        assertTrue(rows.paddingRight > 0)
+        assertFalse(descendants(found).filterIsInstance<Button>().any { it.text in listOf("Önceki", "Sonraki") })
+        rows.setSelection(499)
         layoutPhone(activity)
-        assertEquals(1, rows.childCount)
-        assertTrue(found.height < full)
+        assertEquals(499, rows.lastVisiblePosition)
+        assertEquals(full, found.height)
         assertEquals(single, show(1))
         assertEquals(singleRowHeight, rows.height)
+        assertEquals(0, rows.paddingRight)
+        assertEquals(0, rows.firstVisiblePosition)
         link.text.clear()
         assertEquals(View.GONE, found.visibility)
     }
@@ -247,7 +262,8 @@ class MainActivityTest {
         assertEquals("İçerikleri bul", action.text.toString())
         assertFalse(action.isEnabled)
         val texts = descendants(activity.window.decorView).filterIsInstance<TextView>().map { it.text.toString() }
-        assertFalse(texts.any { it.contains("İndirme altyapısını güncelle") || it.contains("Yalnızca YouTube ve Instagram bağlantıları") || it.contains("Geçmiş yalnızca bu oturumda gösterilir") })
+        assertFalse(texts.any { it.contains("İndirme altyapısını güncelle") || it.contains("Geçmiş yalnızca bu oturumda gösterilir") })
+        assertFalse((texts + SupportedPlatforms.message).any { it.contains("YouTube") || it.contains("Instagram") })
     }
 
     @Test fun bottomButtonStartsDownloadWithSelectedFormatAndBlocksDoubleTap() {
@@ -290,21 +306,48 @@ class MainActivityTest {
         assertTrue(action.isEnabled)
     }
 
+    @Test @Config(qualifiers = "w320dp-h620dp-mdpi")
+    fun selectAllStartsAtTheLeftEdgeOfTheListWithTheCountBesideIt() {
+        val activity = launch()
+        showMedia(activity, playlist = true)
+        val all = activity.findViewById<Button>(R.id.select_all)
+        val count = activity.findViewById<TextView>(R.id.selection_count)
+        val list = activity.findViewById<ListView>(R.id.found_results)
+        fun left(view: View) = IntArray(2).also { view.getLocationInWindow(it) }[0]
+        fun checkRow(label: String, selected: Int) {
+            layoutPhone(activity, width = 320)
+            assertTrue(all.isShown && count.isShown)
+            assertEquals(label, all.text.toString())
+            assertEquals("2 içerik • $selected seçili", count.text.toString())
+            assertEquals(left(list), left(all))
+            assertTrue(left(count) - (left(all) + all.width) in 1..16)
+            assertTrue(count.top < all.bottom && count.bottom > all.top)
+        }
+        checkRow("Tümünü seç", 0)
+        all.performClick()
+        checkRow("Tümünü kaldır", 2)
+        all.performClick()
+        checkRow("Tümünü seç", 0)
+    }
+
     @Test fun playlistRequiresSelectionOnTheBottomDownloadButton() {
         val activity = launch()
         showMedia(activity, playlist = true)
+        layoutPhone(activity)
         val action = activity.findViewById<Button>(R.id.start_download)
-        val boxes = descendants(activity.findViewById(R.id.found_results)).filterIsInstance<CheckBox>()
+        fun boxes() = descendants(activity.findViewById(R.id.found_results)).filterIsInstance<CheckBox>()
         assertEquals("İndir", action.text.toString())
         assertFalse(action.isEnabled)
         assertEquals("İçerikleri bul", activity.findViewById<Button>(R.id.content_action).text.toString())
         assertTrue(activity.findViewById<Button>(R.id.content_action).isEnabled)
-        boxes[0].isChecked = true
+        boxes()[0].isChecked = true
         assertTrue(action.isEnabled)
         activity.findViewById<Button>(R.id.select_all).performClick()
-        assertTrue(boxes.all { it.isChecked })
+        layoutPhone(activity)
+        assertTrue(boxes().all { it.isChecked })
         activity.findViewById<Button>(R.id.select_all).performClick()
-        assertFalse(boxes.any { it.isChecked })
+        layoutPhone(activity)
+        assertFalse(boxes().any { it.isChecked })
         assertFalse(action.isEnabled)
     }
 
@@ -328,6 +371,7 @@ class MainActivityTest {
         choose(5)
         assertTrue(format.text.startsWith("WAV"))
         showMedia(activity, playlist = true)
+        layoutPhone(activity)
         assertTrue(format.text.startsWith("WAV"))
         val check = descendants(activity.findViewById(R.id.found_results)).filterIsInstance<CheckBox>().last()
         check.performClick()
@@ -349,36 +393,42 @@ class MainActivityTest {
         } finally { queue.delete() }
     }
 
-    @Test fun longPlaylistPagesPreserveSelectionAndQueueOrderIncludingDuplicateLinks() {
+    @Test fun recyclingPlaylistRowsPreservesSelectionAndQueueOrderIncludingDuplicateLinks() {
         val prefs = RuntimeEnvironment.getApplication().getSharedPreferences("indirx", Context.MODE_PRIVATE)
         prefs.edit().putString("tree", "content://test/folder").commit()
         val activity = launch()
         val url = "https://www.youtube.com/playlist?list=PLtest"
         activity.findViewById<EditText>(R.id.link_input).setText(url)
         activity.displayFound(MediaResult("Örnek liste", (1..12).map { MediaItem("Video $it", url, "5:15") }, true))
-        val next = activity.findViewById<Button>(R.id.page_next)
-        val previous = activity.findViewById<Button>(R.id.page_previous)
+        val rows = activity.findViewById<ListView>(R.id.found_results)
         val action = activity.findViewById<Button>(R.id.start_download)
         val all = activity.findViewById<Button>(R.id.select_all)
-        fun boxes() = descendants(activity.findViewById(R.id.found_results)).filterIsInstance<CheckBox>()
-        assertEquals(5, boxes().size)
-        assertFalse(previous.isEnabled)
-        next.performClick()
+        fun boxes() = descendants(rows).filterIsInstance<CheckBox>()
+        fun scrollTo(index: Int) {
+            rows.setSelectionFromTop(index, 0)
+            layoutPhone(activity)
+        }
+        layoutPhone(activity)
+        assertEquals(12, rows.count)
+        scrollTo(5)
+        val position = rows.firstVisiblePosition
         all.performClick()
+        layoutPhone(activity)
+        assertEquals(position, rows.firstVisiblePosition)
         assertEquals("12 içerik indir", action.text.toString())
-        next.performClick()
-        assertEquals(2, boxes().size)
+        scrollTo(11)
+        assertEquals("Video 12", boxes().last().text.toString())
         assertTrue(boxes().all { it.isChecked })
-        assertFalse(next.isEnabled)
         all.performClick()
+        layoutPhone(activity)
         assertFalse(action.isEnabled)
         boxes().last().performClick()
-        previous.performClick()
-        previous.performClick()
+        scrollTo(0)
         assertTrue(boxes().none { it.isChecked })
         boxes().first().performClick()
-        next.performClick()
-        previous.performClick()
+        scrollTo(11)
+        assertTrue(boxes().last().isChecked)
+        scrollTo(0)
         assertTrue(boxes().first().isChecked)
         assertEquals("2 içerik indir", action.text.toString())
         action.performClick()
@@ -390,6 +440,51 @@ class MainActivityTest {
                 array.getJSONObject(it).getString("title")
             })
         } finally { queue.delete() }
+    }
+
+    @Test fun swipingRowsAndDraggingTheRightScrollbarLeaveThePageAndDownloadButtonInPlace() {
+        val activity = launch()
+        val url = "https://www.youtube.com/playlist?list=PLtest"
+        activity.findViewById<EditText>(R.id.link_input).setText(url)
+        val items = (1..500).map { MediaItem("Video $it", url, "0:45") }
+        activity.displayFound(MediaResult("Liste", items, true))
+        layoutPhone(activity)
+        val rows = activity.findViewById<ListView>(R.id.found_results)
+        val page = activity.findViewById<ScrollView>(R.id.page_scroll)
+        val button = activity.findViewById<Button>(R.id.start_download)
+        fun y(view: View) = IntArray(2).also { view.getLocationInWindow(it) }[1]
+        val offset = page.scrollY
+        val footer = y(button)
+        val listTop = y(rows)
+        val height = rows.height
+        val end = rows.height - 4f
+        fun drag(x: Float, from: Float, to: Float) {
+            val location = IntArray(2).also { rows.getLocationInWindow(it) }
+            val origin = IntArray(2).also { page.getLocationInWindow(it) }
+            val start = SystemClock.uptimeMillis()
+            for (i in 0..6) {
+                val action = when (i) { 0 -> MotionEvent.ACTION_DOWN; 6 -> MotionEvent.ACTION_UP; else -> MotionEvent.ACTION_MOVE }
+                val event = MotionEvent.obtain(start, start + i * 50L, action,
+                    location[0] - origin[0] + x, location[1] - origin[1] + from + (to - from) * minOf(i, 5) / 5f, 0)
+                try { page.dispatchTouchEvent(event) } finally { event.recycle() }
+                layoutPhone(activity)
+            }
+            assertEquals(offset, page.scrollY)
+            assertEquals(listTop, y(rows))
+            assertEquals(height, rows.height)
+            assertEquals(footer, y(button))
+            assertFalse(button.isEnabled)
+        }
+        drag(rows.width / 2f, end, 4f)
+        assertTrue(rows.firstVisiblePosition > 0)
+        drag(rows.width - 3f, 12f, end)
+        assertEquals(499, rows.lastVisiblePosition)
+        assertFalse(rows.canScrollList(1))
+        drag(rows.width / 2f, end, 4f)
+        assertFalse(rows.canScrollList(1))
+        drag(rows.width - 3f, end - 10f, 4f)
+        assertEquals(0, rows.firstVisiblePosition)
+        assertFalse(rows.canScrollList(-1))
     }
 
     @Test fun missingFolderPromptsBeforeDownloadAndCancelPreservesSelection() {
@@ -482,7 +577,7 @@ class MainActivityTest {
         assertEquals(0, activity.findViewById<ViewGroup>(R.id.found_results).childCount)
         assertEquals("İçerikleri bul", activity.findViewById<Button>(R.id.content_action).text.toString())
         activity.completeInspection(found, activity.linkRevision)
-        assertEquals(1, activity.findViewById<ViewGroup>(R.id.found_results).childCount)
+        assertEquals(1, activity.findViewById<ListView>(R.id.found_results).count)
         assertEquals("İçerikleri bul", activity.findViewById<Button>(R.id.content_action).text.toString())
         assertEquals(View.VISIBLE, activity.findViewById<Button>(R.id.start_download).visibility)
     }
@@ -515,10 +610,10 @@ class MainActivityTest {
         assertFalse(activity.findViewById<Button>(R.id.content_action).isEnabled)
     }
 
-    private fun layoutPhone(activity: MainActivity) {
+    private fun layoutPhone(activity: MainActivity, width: Int = 480) {
         val decor = activity.window.decorView
-        decor.measure(View.MeasureSpec.makeMeasureSpec(480, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(640, View.MeasureSpec.EXACTLY))
-        decor.layout(0, 0, 480, 640)
+        decor.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(640, View.MeasureSpec.EXACTLY))
+        decor.layout(0, 0, width, 640)
         decor.viewTreeObserver.dispatchOnGlobalLayout()
     }
 

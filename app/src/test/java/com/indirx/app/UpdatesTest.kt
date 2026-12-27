@@ -35,6 +35,17 @@ class UpdatesTest {
         assertNull(UpdatePolicy.findApp(JSONArray().put(release()).toString(), "0.2.10"))
         assertNull(UpdatePolicy.findApp(JSONArray().put(release()).toString(), "1.0.0"))
     }
+    @Test fun sharedReleaseSelectsOnlyTheAndroidPackage() {
+        val shared = release(version = "1.0.0")
+        val assets = shared.getJSONArray("assets")
+        val apk = assets.getJSONObject(0)
+        assets.put(0, JSONObject().put("name", "IndirX-1.0.0-Windows-x64-Setup.exe").put("state", "uploaded"))
+        val feed = JSONArray().put(shared)
+        assertNull(UpdatePolicy.findApp(feed.toString(), "0.2.13"))
+        assets.put(apk)
+        assertEquals("IndirX-1.0.0.apk", UpdatePolicy.findApp(feed.toString(), "0.2.13")?.name)
+        assertNull(UpdatePolicy.findApp(feed.toString(), "1.0.0"))
+    }
     @Test fun unsafeWrongPlatformAndIncompleteUpdatesAreIgnored() {
         for (item in listOf(release(tag = "windows-v0.2.10"), release(tag = "v0.2.10-beta"), release(prerelease = true),
                 release(draft = true), release(state = "new"), release(url = "https://evil.test/app.apk"),

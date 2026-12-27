@@ -4,7 +4,7 @@ import java.net.URI
 import java.util.Locale
 
 object SupportedPlatforms {
-    const val message = "Yalnızca YouTube veya Instagram bağlantısı yapıştır."
+    const val message = "Bu bağlantı desteklenmiyor. Video veya çalma listesi bağlantısını kontrol et."
     const val extractors = "youtube.*,instagram.*"
     private val domains = listOf("youtube.com", "youtu.be", "instagram.com")
 

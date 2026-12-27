@@ -24,6 +24,15 @@ internal static class UpdateTests
         check(update?.Version == "0.2.15", "stable Windows installer is selected");
         check(Updates.FindApp(Feed(valid), "0.2.15") == null, "same version is not offered");
         check(Updates.FindApp(Feed(valid), "0.3.0") == null, "downgrade is not offered");
+        const string v1Name = "IndirX-1.0.0-Windows-x64-Setup.exe";
+        const string v1Url = "https://github.com/YamanSamet/indirx/releases/download/v1.0.0/" + v1Name;
+        var shared = Release("v1.0.0", v1Name, v1Url, digest);
+        check(Updates.FindApp(Feed(valid, shared), "0.2.27")?.Url == v1Url, "shared v1 tag offers the Windows Setup");
+        check(Updates.FindApp(Feed(shared), "1.0.0") == null, "current shared version is not offered");
+        check(Updates.FindApp(Feed(Release("v1.0.0", v1Name, v1Url.Replace("/v1.", "/windows-v1."), digest)), "0.2.27") == null,
+            "shared v1 tag rejects assets from a separate release");
+        check(Updates.FindApp(Feed(Release("v1.0.0", "IndirX-1.0.0.apk", v1Url, digest)), "0.2.27") == null,
+            "Windows ignores an Android-only release");
         foreach (var invalid in new[] {
             Release("v0.2.15", name, url, digest), Release("windows-v0.2.15-beta", name, url, digest),
             Release("windows-v0.2.15", name, url, digest, prerelease: true),

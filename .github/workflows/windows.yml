@@ -9,12 +9,22 @@ on:
 permissions: {}
 jobs:
   build:
-    if: github.event_name != 'release' || startsWith(github.event.release.tag_name, 'windows-v')
+    # Preserve the verified binaries when publishing a pre-populated draft.
+    if: github.event_name != 'release' || (startsWith(github.event.release.tag_name, 'v') && !contains(join(github.event.release.assets.*.name, ','), '-Windows-x64-Setup.exe'))
     runs-on: windows-latest
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@v4
+      - name: Match the shared release tag to the Windows version
+        if: github.event_name == 'release'
+        shell: pwsh
+        env:
+          TAG_NAME: ${{ github.event.release.tag_name }}
+        run: |
+          [xml]$props = Get-Content -Raw windows/Directory.Build.props
+          $version = $props.Project.PropertyGroup.Version
+          if ($env:TAG_NAME -cne "v$version") { throw 'Windows version does not match the release tag' }
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
@@ -48,7 +58,7 @@ jobs:
           if-no-files-found: error
   publish:
     needs: build
-    if: github.event_name == 'release' && startsWith(github.event.release.tag_name, 'windows-v')
+    if: github.event_name == 'release' && startsWith(github.event.release.tag_name, 'v')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -62,4 +72,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG_NAME: ${{ github.event.release.tag_name }}
-        run: gh release upload "$TAG_NAME" dist/* --clobber
+        run: gh release upload "$TAG_NAME" dist/*

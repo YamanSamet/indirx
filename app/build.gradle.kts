@@ -6,21 +6,23 @@ android {
         applicationId = "com.indirx.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 16
-        versionName = "0.2.14"
+        versionCode = 17
+        versionName = "1.0.0"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
     }
     val localTestKey = rootProject.file("test-signing/indirx-debug.keystore")
     val persistentKey = System.getenv("INDIRX_SIGNING_STORE")
     if (!persistentKey.isNullOrBlank()) {
-        signingConfigs { getByName("debug") {
+        val releaseKey = signingConfigs.create("release") {
             storeFile = file(persistentKey)
             storeType = "PKCS12"
             storePassword = requireNotNull(System.getenv("INDIRX_SIGNING_PASSWORD"))
             keyAlias = "indirx"
             keyPassword = storePassword
-        } }
-    } else if (localTestKey.exists()) {
+        }
+        buildTypes.getByName("release").signingConfig = releaseKey
+    }
+    if (localTestKey.exists()) {
         signingConfigs { getByName("debug") { storeFile = localTestKey } }
     }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
