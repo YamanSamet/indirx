@@ -36,6 +36,9 @@
       <GradientStop Color="#3656A5" Offset="1" />
     </LinearGradientBrush>
     <FontFamily x:Key="SymbolFont">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
+    <!-- WindowChrome passes this value to CreateRoundRectRgn as the ellipse
+         diameter. The painted outer Border uses a radius of 18 DIPs. -->
+    <CornerRadius x:Key="WindowRegionDiameter">36</CornerRadius>
     <!-- Shared raised rim. The front sits three pixels above the darker base. -->
     <ControlTemplate x:Key="RaisedWindow" TargetType="Window">
       <Grid>

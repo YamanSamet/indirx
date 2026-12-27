@@ -112,7 +112,7 @@ public partial class MainWindow : Window
                 preferences.Y + 1 >= downloads.Y + DownloadsCard.ActualHeight
             : items.Count == 0 && preferences.Y + 1 >= link.Y + LinkCard.ActualHeight &&
                 preferences.Y - link.Y - LinkCard.ActualHeight < 15;
-        return WindowChrome.GetWindowChrome(this) is { } chrome && chrome.CornerRadius.TopLeft > 0 &&
+        return WindowChrome.GetWindowChrome(this) is { } chrome && NativeChrome.MatchesRoundedFrame(this) &&
             ActualHeight <= MaxHeight + 1 && brandFits && cardsFit && LinkBox.IsVisible && FormatBox.IsVisible &&
             origin.X > 0 && origin.Y > 0 && origin.Y + MainLayout.ActualHeight < ActualHeight &&
             chrome.CaptionHeight >= origin.Y + title.Y + BrandTitle.ActualHeight &&

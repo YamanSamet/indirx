@@ -92,8 +92,10 @@ class MainActivity : Activity() {
             updateCount()
         }
         ui.allHistory.setOnClickListener {
+            val details = listOf(DownloadState.status, DownloadState.detail, DownloadState.history.trimEnd())
+                .filter { it.isNotBlank() }.joinToString("\n\n")
             AlertDialog.Builder(this).setTitle("İndirme ayrıntıları")
-                .setMessage(DownloadState.history.trimEnd()).setPositiveButton("Kapat", null).show()
+                .setMessage(details).setPositiveButton("Kapat", null).show()
         }
         ui.cancel.setOnClickListener {
             if (DownloadState.running.get() && !DownloadState.cancelled) {
@@ -319,9 +321,11 @@ class MainActivity : Activity() {
                 progress.setProgress(value.coerceIn(0, 100), true)
             }
             cancel.isEnabled = running && !DownloadState.cancelled
-            cancel.showText(if (DownloadState.cancelled && running) "İptal ediliyor…" else "İndirmeyi iptal et")
+            cancel.showText(if (DownloadState.cancelled && running) "İptal ediliyor…" else "İptal")
+            val summary = !running && showItems
+            operationInfo.isVisible = !summary
             history.isVisible = DownloadState.history.isNotBlank()
-            allHistory.isVisible = history.isVisible
+            allHistory.showText(if (summary) "${DownloadState.status} · Ayrıntılar" else "Ayrıntılar")
             history.showText(DownloadState.history)
         }
         updateAction()

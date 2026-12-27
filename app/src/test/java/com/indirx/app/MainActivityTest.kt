@@ -27,6 +27,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
 import org.robolectric.shadows.ShadowAlertDialog
 import java.util.concurrent.TimeUnit
@@ -34,7 +35,8 @@ import java.io.File
 import org.json.JSONArray
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [28])
+@Config(sdk = [28], qualifiers = "w393dp-h852dp-mdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 @LooperMode(LooperMode.Mode.PAUSED)
 class MainActivityTest {
     private var controller: ActivityController<MainActivity>? = null
@@ -115,6 +117,144 @@ class MainActivityTest {
         assertEquals("content://test/folder", prefs.getString("tree", null))
     }
 
+    private fun layoutPage(page: ScrollView, width: Int, height: Int, bottomInset: Int) {
+        page.setPadding(0, 24, 0, bottomInset)
+        page.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
+        page.layout(0, 0, width, height)
+        page.viewTreeObserver.dispatchOnGlobalLayout()
+    }
+
+    private fun assertPageFits(page: ScrollView) {
+        val root = page.findViewById<LinearLayout>(R.id.main_content)
+        val footer = page.findViewById<LinearLayout>(R.id.footer_panel)
+        val download = page.findViewById<Button>(R.id.start_download)
+        val version = page.findViewById<TextView>(R.id.version_text)
+        val link = page.findViewById<View>(R.id.link_section)
+        val preferences = page.findViewById<View>(R.id.download_preferences)
+        assertEquals(page.height - page.paddingTop - page.paddingBottom, root.height)
+        assertEquals(0, page.scrollY)
+        assertFalse(page.canScrollVertically(1))
+        assertTrue(link.bottom <= preferences.top && preferences.bottom <= footer.top)
+        for (panel in listOf(link, preferences, footer, page.findViewById(R.id.found_contents))) {
+            if (panel.isShown) assertEquals(panel.left, root.width - panel.right)
+        }
+        assertTrue(download.height >= 48 && download.bottom <= version.top)
+        assertTrue(root.paddingBottom in 8..20)
+        assertEquals(page.height - page.paddingBottom - root.paddingBottom,
+            root.top + footer.top + version.bottom)
+    }
+
+    @Test fun startPageFillsTheSafeAreaAfterResizingClearingResultsAndClosingTheKeyboard() {
+        val activity = launch()
+        val page = activity.findViewById<ScrollView>(R.id.page_scroll)
+        for (height in listOf(852, 1024, 740)) {
+            layoutPage(page, 393, height, 48)
+            assertPageFits(page)
+        }
+        layoutPage(page, 393, 852, 380)
+        page.scrollTo(0, page.height)
+        assertTrue(page.scrollY > 0)
+        val root = page.findViewById<View>(R.id.main_content)
+        assertEquals(page.height - page.paddingBottom, root.bottom - page.scrollY)
+        layoutPage(page, 393, 852, 24)
+        assertPageFits(page)
+        showMedia(activity, playlist = true)
+        layoutPage(page, 393, 852, 48)
+        assertTrue(page.findViewById<View>(R.id.found_contents).isShown)
+        page.findViewById<EditText>(R.id.link_input).text.clear()
+        layoutPage(page, 393, 852, 48)
+        assertPageFits(page)
+    }
+
+    @Test @Config(qualifiers = "w320dp-h620dp-mdpi")
+    fun shortPhoneFitsTheStartPageWithoutShrinkingTouchTargets() {
+        val page = launch().findViewById<ScrollView>(R.id.page_scroll)
+        layoutPage(page, 320, 620, 48)
+        assertPageFits(page)
+        for (id in listOf(R.id.link_input, R.id.content_action, R.id.choose_folder, R.id.choose_format)) {
+            assertTrue(page.findViewById<View>(id).height >= 48)
+        }
+    }
+
+    @Test fun playlistAndDownloadStatesKeepTheFooterAtItsStartupPosition() {
+        checkPlaylistViewport(393, 852, 3)
+    }
+
+    @Test @Config(qualifiers = "w320dp-h620dp-mdpi")
+    fun compactPlaylistKeepsFullSizeRowsAndControlsInTheSafeArea() {
+        checkPlaylistViewport(320, 620, 2)
+    }
+
+    @Test fun resizingTheListUsesTheSpaceForWholeRowsAndPreservesTheSelection() {
+        val activity = launch()
+        val page = activity.findViewById<ScrollView>(R.id.page_scroll)
+        val list = page.findViewById<ListView>(R.id.found_results)
+        val url = "https://www.youtube.com/playlist?list=PLtest"
+        page.findViewById<EditText>(R.id.link_input).setText(url)
+        activity.displayFound(MediaResult("Liste", List(500) { MediaItem("Video $it", url, "0:45") }, true))
+        layoutPage(page, 393, 852, 48)
+        descendants(list).filterIsInstance<CheckBox>().first().performClick()
+        for ((height, rows) in listOf(852 to 3, 922 to 4, 982 to 5, 852 to 3)) {
+            layoutPage(page, 393, height, 48)
+            assertPageFits(page)
+            assertEquals(rows, list.childCount)
+            assertEquals(list.height, list.getChildAt(rows - 1).bottom)
+            assertTrue(descendants(list).filterIsInstance<CheckBox>().first().isChecked)
+        }
+    }
+
+    private fun checkPlaylistViewport(width: Int, height: Int, expectedRows: Int) {
+        val activity = launch()
+        val page = activity.findViewById<ScrollView>(R.id.page_scroll)
+        val list = page.findViewById<ListView>(R.id.found_results)
+        val footer = page.findViewById<View>(R.id.footer_panel)
+        val button = page.findViewById<Button>(R.id.start_download)
+        layoutPage(page, width, height, 48)
+        assertPageFits(page)
+        val startY = footer.top + button.top
+        fun checkLayout() {
+            layoutPage(page, width, height, 48)
+            page.scrollTo(0, height)
+            assertPageFits(page)
+            assertEquals(startY, footer.top + button.top)
+            for (id in listOf(R.id.content_action, R.id.choose_folder, R.id.choose_format)) {
+                val control = page.findViewById<View>(id)
+                assertTrue(control.isShown && control.width >= 48 && control.height >= 48)
+            }
+        }
+        val url = "https://www.youtube.com/playlist?list=PLtest"
+        page.findViewById<EditText>(R.id.link_input).setText(url)
+        activity.displayFound(MediaResult("Liste", List(500) { MediaItem("Video $it", url, "2:25") }, true))
+        checkLayout()
+        assertEquals(expectedRows, list.childCount)
+        assertEquals(52, list.getChildAt(0).height)
+        assertEquals(list.height, list.getChildAt(expectedRows - 1).bottom)
+        assertTrue(list.canScrollList(1))
+        page.findViewById<Button>(R.id.select_all).performClick()
+        list.setSelection(499)
+        checkLayout()
+        assertEquals(499, list.lastVisiblePosition)
+        assertTrue(button.isEnabled)
+
+        DownloadState.running.set(true)
+        DownloadState.status = "300 / 500 • İndiriliyor"
+        DownloadState.detail = "Çok uzun bir içerik başlığı ".repeat(8)
+        DownloadState.record("Video 299 indirildi")
+        tick()
+        checkLayout()
+        assertTrue(page.findViewById<Button>(R.id.cancel_download).isShown)
+        DownloadState.running.set(false)
+        DownloadState.status = "Tamamlandı"
+        DownloadState.detail = "500 içerik indirildi • 0 hata"
+        tick()
+        checkLayout()
+        assertTrue(list.isShown && (list.canScrollList(-1) || list.canScrollList(1)))
+        descendants(page).filterIsInstance<Button>().single { it.text == "Tamamlandı · Ayrıntılar" }.performClick()
+        val message = shadowOf(ShadowAlertDialog.getLatestAlertDialog()).message.toString()
+        assertTrue(message.contains(DownloadState.detail) && message.contains("Video 299 indirildi"))
+    }
+
     @Test fun foundSingleVideoAndPlaylistUseTheSamePanel() {
         val activity = launch()
         for (playlist in listOf(false, true)) {
@@ -131,7 +271,7 @@ class MainActivityTest {
         }
     }
 
-    @Test @Config(qualifiers = "w480dp-h820dp-mdpi")
+    @Test @Config(qualifiers = "w480dp-h980dp-mdpi")
     fun resultsGrowOnlyUntilTheViewportIsFullAndShrinkForASingleAvailableItem() {
         val activity = launch()
         val link = activity.findViewById<EditText>(R.id.link_input)
@@ -315,7 +455,7 @@ class MainActivityTest {
         val list = activity.findViewById<ListView>(R.id.found_results)
         fun left(view: View) = IntArray(2).also { view.getLocationInWindow(it) }[0]
         fun checkRow(label: String, selected: Int) {
-            layoutPhone(activity, width = 320)
+            layoutPhone(activity)
             assertTrue(all.isShown && count.isShown)
             assertEquals(label, all.text.toString())
             assertEquals("2 içerik • $selected seçili", count.text.toString())
@@ -610,10 +750,12 @@ class MainActivityTest {
         assertFalse(activity.findViewById<Button>(R.id.content_action).isEnabled)
     }
 
-    private fun layoutPhone(activity: MainActivity, width: Int = 480) {
+    private fun layoutPhone(activity: MainActivity) {
         val decor = activity.window.decorView
-        decor.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(640, View.MeasureSpec.EXACTLY))
-        decor.layout(0, 0, width, 640)
+        val metrics = activity.resources.displayMetrics
+        decor.measure(View.MeasureSpec.makeMeasureSpec(metrics.widthPixels, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(metrics.heightPixels, View.MeasureSpec.EXACTLY))
+        decor.layout(0, 0, metrics.widthPixels, metrics.heightPixels)
         decor.viewTreeObserver.dispatchOnGlobalLayout()
     }
 
@@ -655,24 +797,21 @@ class MainActivityTest {
             assertTrue(version.top >= download.bottom)
             assertEquals(View.VISIBLE, download.visibility)
             assertEquals("İçerikleri bul", activity.findViewById<Button>(R.id.content_action).text.toString())
-            page.scrollTo(0, 0)
-            val before = IntArray(2); footer.getLocationInWindow(before)
-            page.scrollTo(0, (root.height - page.height + page.paddingTop + page.paddingBottom).coerceAtLeast(0))
-            val after = IntArray(2); footer.getLocationInWindow(after)
-            assertTrue(page.scrollY > 0)
-            assertTrue(after[1] < before[1])
-            assertEquals(page.scrollY, before[1] - after[1])
+            page.scrollTo(0, page.height)
+            assertPageFits(page)
         }
     }
 
-    @Test fun findingMediaScrollsToFoundContentButStaleCallbacksDoNot() {
+    @Test fun onlyAConstrainedViewportNeedsToScrollToTheResultsAndStaleCallbacksDoNotScroll() {
         val activity = launch()
-        layoutPhone(activity)
-        showMedia(activity)
-        layoutPhone(activity)
-        shadowOf(Looper.getMainLooper()).idle()
         val scroll = activity.findViewById<ScrollView>(R.id.page_scroll)
         val found = activity.findViewById<View>(R.id.found_contents)
+        layoutPage(scroll, 393, 852, 48)
+        showMedia(activity)
+        layoutPage(scroll, 393, 852, 48)
+        assertPageFits(scroll)
+        showMedia(activity)
+        layoutPage(scroll, 393, 852, 480)
         assertTrue(scroll.scrollY > 0)
         // Insets/IME and the next traversal can change the exact scroll range;
         // the required result is that the found-content heading is on screen.
@@ -681,8 +820,7 @@ class MainActivityTest {
         scroll.scrollTo(0, 0)
         showMedia(activity)
         activity.findViewById<EditText>(R.id.link_input).setText("https://www.instagram.com/reel/another/")
-        layoutPhone(activity)
-        shadowOf(Looper.getMainLooper()).idle()
+        layoutPage(scroll, 393, 852, 480)
         assertEquals(0, scroll.scrollY)
         assertEquals(View.VISIBLE, activity.findViewById<View>(R.id.start_download).visibility)
         assertFalse(activity.findViewById<Button>(R.id.start_download).isEnabled)

@@ -5,7 +5,7 @@
         ResizeMode="NoResize" Width="440" SizeToContent="Height" ShowInTaskbar="False"
         WindowStartupLocation="CenterOwner" x:Name="Notice">
   <WindowChrome.WindowChrome>
-    <WindowChrome CaptionHeight="64" ResizeBorderThickness="0" CornerRadius="18" GlassFrameThickness="0" UseAeroCaptionButtons="False" />
+    <WindowChrome CaptionHeight="64" ResizeBorderThickness="0" CornerRadius="{StaticResource WindowRegionDiameter}" GlassFrameThickness="0" UseAeroCaptionButtons="False" />
   </WindowChrome.WindowChrome>
   <StackPanel>
     <Border CornerRadius="8,8,0,0" Background="{StaticResource Surface}">

@@ -16,8 +16,9 @@ internal class ResultList(context: Context) : ListView(context) {
     private fun dp(value: Int) = (value * resources.displayMetrics.density).roundToInt()
     val rowHeight = dp(52)
     private val gap = dp(6)
-    private val heightLimit = dp(resources.configuration.screenHeightDp * 2 / 5)
+    private val maxHeight = dp(resources.configuration.screenHeightDp * 2 / 5)
         .coerceIn(rowHeight, rowHeight * 5 + gap * 4)
+    private var heightLimit = maxHeight
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val thumb = RectF()
     private var grabOffset: Float? = null
@@ -32,6 +33,17 @@ internal class ResultList(context: Context) : ListView(context) {
         isNestedScrollingEnabled = false
         overScrollMode = OVER_SCROLL_NEVER
         isSaveEnabled = false
+    }
+
+    /** Fit whole ordinary rows; a taller, wrapped title can still scroll inside the list. */
+    fun fitIn(available: Int): Boolean {
+        val space = available.coerceIn(rowHeight, maxHeight)
+        val rows = (space + gap) / (rowHeight + gap)
+        val limit = if (count > 1 && rows < count) rows * (rowHeight + gap) - gap else space
+        if (heightLimit == limit) return false
+        heightLimit = limit
+        forceLayout()
+        return true
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {

@@ -7,7 +7,7 @@
         WindowStartupLocation="CenterScreen" Closing="Window_Closing">
   <WindowChrome.WindowChrome>
     <WindowChrome CaptionHeight="120" ResizeBorderThickness="0" GlassFrameThickness="0"
-                  CornerRadius="18" UseAeroCaptionButtons="False" />
+                  CornerRadius="{StaticResource WindowRegionDiameter}" UseAeroCaptionButtons="False" />
   </WindowChrome.WindowChrome>
   <Window.Resources>
     <Style x:Key="Wave" TargetType="Path">

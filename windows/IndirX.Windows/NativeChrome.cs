@@ -9,7 +9,7 @@ namespace IndirX.Windows;
 internal static class NativeChrome
 {
     private const int DarkMode = 20, OldDarkMode = 19, CornerPreference = 33, CaptionColor = 35, TextColor = 36, BorderColor = 34;
-    private const int Caption = 0x0020150F, Text = 0x00FFF2ED, Border = 0x00513A2C;
+    private const int Caption = 0x0020150F, Text = 0x00FFF2ED;
     private sealed class ThemeState { public int CaptionResult = int.MinValue; }
     private static readonly ConditionalWeakTable<Window, ThemeState> Themes = new();
 
@@ -26,14 +26,17 @@ internal static class NativeChrome
             DwmSetWindowAttribute(handle, OldDarkMode, ref enabled, sizeof(int));
         // Explicit caption/border colors are supported on Windows 11; Windows 10
         // keeps its native dark caption with the immersive-dark-mode setting above.
-        var caption = Caption; var text = Text; var border = Border;
+        var caption = Caption; var text = Text;
         Themes.GetValue(window, _ => new ThemeState()).CaptionResult = DwmSetWindowAttribute(handle, CaptionColor, ref caption, sizeof(int));
         DwmSetWindowAttribute(handle, TextColor, ref text, sizeof(int));
-        DwmSetWindowAttribute(handle, BorderColor, ref border, sizeof(int));
         if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000))
         {
-            var rounded = 2; // DWMWCP_ROUND, even with a custom WindowChrome.
-            DwmSetWindowAttribute(handle, CornerPreference, ref rounded, sizeof(int));
+            // WindowChrome already clips to the raised frame. A second DWM border
+            // would draw a smaller-radius outline behind it on Windows 11.
+            var noBorder = unchecked((int)0xFFFFFFFE); // DWMWA_COLOR_NONE
+            var customCorners = 1; // DWMWCP_DONOTROUND
+            DwmSetWindowAttribute(handle, BorderColor, ref noBorder, sizeof(int));
+            DwmSetWindowAttribute(handle, CornerPreference, ref customCorners, sizeof(int));
         }
     }
 
@@ -71,6 +74,9 @@ internal static class NativeChrome
     [DllImport("user32.dll")] private static extern nint MonitorFromWindow(nint window, int flags);
     [DllImport("user32.dll")] private static extern bool GetMonitorInfoW(nint monitor, ref MonitorInfo info);
     [DllImport("user32.dll")] private static extern bool GetWindowRect(nint window, out Rect rectangle);
+    [DllImport("user32.dll")] private static extern int GetWindowRgn(nint window, nint region);
+    [DllImport("gdi32.dll")] private static extern nint CreateRectRgn(int left, int top, int right, int bottom);
+    [DllImport("gdi32.dll")] private static extern bool PtInRegion(nint region, int x, int y);
     [DllImport("user32.dll")] private static extern nint GetWindowDC(nint window);
     [DllImport("user32.dll")] private static extern int ReleaseDC(nint window, nint dc);
     [DllImport("user32.dll")] private static extern bool PrintWindow(nint window, nint dc, uint flags);
@@ -79,6 +85,30 @@ internal static class NativeChrome
     [DllImport("gdi32.dll")] private static extern nint SelectObject(nint dc, nint value);
     [DllImport("gdi32.dll")] private static extern bool DeleteObject(nint value);
     [DllImport("gdi32.dll")] private static extern bool DeleteDC(nint dc);
+
+    // A WPF screenshot alone cannot detect an opaque HWND behind the painted corners.
+    public static bool MatchesRoundedFrame(Window window)
+    {
+        var handle = new WindowInteropHelper(window).Handle;
+        if (!GetWindowRect(handle, out var rect)) return false;
+        var region = CreateRectRgn(0, 0, 0, 0);
+        if (region == 0) return false;
+        try
+        {
+            if (GetWindowRgn(handle, region) != 3) return false; // COMPLEXREGION
+            var dpi = System.Windows.Media.VisualTreeHelper.GetDpi(window);
+            bool CornersAt(int inset, bool inside)
+            {
+                int x = (int)Math.Round(inset * dpi.DpiScaleX), y = (int)Math.Round(inset * dpi.DpiScaleY);
+                int right = rect.Right - rect.Left - 1 - x, bottom = rect.Bottom - rect.Top - 1 - y;
+                return PtInRegion(region, x, y) == inside && PtInRegion(region, right, y) == inside &&
+                    PtInRegion(region, x, bottom) == inside && PtInRegion(region, right, bottom) == inside;
+            }
+            // The diagonal of an 18-DIP corner crosses the rim at about 5.3 DIPs.
+            return CornersAt(4, false) && CornersAt(8, true);
+        }
+        finally { DeleteObject(region); }
+    }
 
     // Windows reports work areas in physical pixels, WPF lays out the window in DIPs.
     public static (double Top, double Bottom) WorkArea(Window window)
