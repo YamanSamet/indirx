@@ -51,7 +51,8 @@ jobs:
           TAG_NAME: ${{ github.event.release.tag_name }}
         run: |
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify app/build/outputs/apk/debug/app-debug.apk
-          VERSION="${TAG_NAME#v}"
+          VERSION=$(jq -er 'select(.applicationId == "com.indirx.app") | .elements[0].versionName' app/build/outputs/apk/debug/output-metadata.json)
+          test "$TAG_NAME" = "v${VERSION}"
           mkdir -p dist
           cp app/build/outputs/apk/debug/app-debug.apk "dist/IndirX-${VERSION}.apk"
       - name: Upload APK to this release

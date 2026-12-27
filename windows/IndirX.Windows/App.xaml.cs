@@ -14,7 +14,7 @@ public partial class App : Application
     {
         base.OnStartup(e);
         instance = new Mutex(true, "Local\\IndirX.Windows", out var first);
-        if (!first) { MessageBox.Show("İndirX zaten açık.", "İndirX"); Shutdown(); return; }
+        if (!first) { new NoticeWindow(null, "İndirX", "İndirX zaten açık.").ShowDialog(); Shutdown(); return; }
         var window = new MainWindow();
         MainWindow = window;
         window.Show();

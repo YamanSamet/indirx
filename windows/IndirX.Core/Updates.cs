@@ -9,7 +9,8 @@ public sealed record AppUpdate(string Version, string Name, string Url, long Siz
 
 public static partial class Updates
 {
-    public const string ReleasesUrl = "https://api.github.com/repos/sametyamanxx/indirx/releases?per_page=100";
+    private const string Repository = "YamanSamet/indirx";
+    public const string ReleasesUrl = $"https://api.github.com/repos/{Repository}/releases?per_page=100";
     public const string EngineUrl = "https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest";
     public static HttpClient CreateClient()
     {
@@ -48,7 +49,7 @@ public static partial class Updates
 
     public static bool TrustedUrl(string url, string version, string name) => Uri.TryCreate(url, UriKind.Absolute, out var uri) &&
         uri.Scheme == "https" && uri.Host == "github.com" && uri.IsDefaultPort && uri.UserInfo.Length == 0 && uri.Query.Length == 0 && uri.Fragment.Length == 0 &&
-        uri.AbsolutePath == $"/sametyamanxx/indirx/releases/download/windows-v{version}/{name}";
+        uri.AbsolutePath == $"/{Repository}/releases/download/windows-v{version}/{name}";
 
     public static async Task<string> GetJsonAsync(HttpClient client, string url, CancellationToken token)
     {

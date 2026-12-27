@@ -41,7 +41,7 @@ object UpdatePolicy {
     }
     fun trusted(update: AppUpdate) = parts(update.version) != null && update.size in 1..500_000_000 &&
         Regex("[a-fA-F0-9]{64}").matches(update.sha256) &&
-        update.url == "https://github.com/sametyamanxx/indirx/releases/download/v${update.version}/${update.name}"
+        update.url == "https://github.com/YamanSamet/indirx/releases/download/v${update.version}/${update.name}"
 
     fun findApp(json: String, current: String): AppUpdate? {
         val releases = JSONArray(json)
@@ -83,7 +83,7 @@ object UpdatePolicy {
 
 class GitHubUpdates(private val context: Context) : UpdateBackend {
     companion object {
-        const val RELEASES = "https://api.github.com/repos/sametyamanxx/indirx/releases?per_page=100"
+        const val RELEASES = "https://api.github.com/repos/YamanSamet/indirx/releases?per_page=100"
         const val ENGINE = "https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest"
     }
     private fun connection(url: String): HttpURLConnection {

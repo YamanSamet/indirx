@@ -1,5 +1,5 @@
 #ifndef AppVersion
-  #define AppVersion "0.2.11"
+  #define AppVersion "0.2.28"
 #endif
 #ifndef PublishDir
   #define PublishDir "..\..\artifacts\windows\publish"
@@ -13,9 +13,9 @@ AppId={{57350182-9069-4C1B-B3CA-307CF7008F38}
 AppName=İndirX
 AppVersion={#AppVersion}
 AppPublisher=İndirX
-AppPublisherURL=https://github.com/sametyamanxx/indirx
-AppSupportURL=https://github.com/sametyamanxx/indirx/issues
-AppUpdatesURL=https://github.com/sametyamanxx/indirx/releases
+AppPublisherURL=https://github.com/YamanSamet/indirx
+AppSupportURL=https://github.com/YamanSamet/indirx/issues
+AppUpdatesURL=https://github.com/YamanSamet/indirx/releases
 DefaultDirName={localappdata}\Programs\IndirX
 DefaultGroupName=İndirX
 PrivilegesRequired=lowest

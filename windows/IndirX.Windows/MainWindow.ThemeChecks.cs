@@ -17,19 +17,28 @@ public partial class MainWindow
         if (items.Count != 0 || history.Count != 0 || cancellation != null) return false;
         downloadSurfaceLightRatio = 0;
         var dark = true;
+        var originalText = LinkBox.Text;
         try
         {
+            LinkBox.Text = "https://www.youtube.com/watch?v=BaW_jenozKc";
             foreach (var collection in new[] { false, true })
             {
                 var media = Enumerable.Range(1, collection ? 12 : 1)
-                    .Select(index => new MediaItem($"Örnek video {index} — indirme teması testi", "https://www.youtube.com/watch?v=BaW_jenozKc", "0:30")).ToArray();
+                    .Select(index => new MediaItem($"Bölüm {index} · Rize’de gün doğumu", LinkBox.Text, "8:24")).ToArray();
                 RenderFound(new MediaResult("Örnek liste — tema testi", media, collection));
+                if (collection)
+                {
+                    SelectAll_Click(this, new RoutedEventArgs());
+                    Record("✓ İlk bölüm — İndirildi");
+                }
                 SetBusyControls(true);
                 foreach (var progress in new[] { 37, -1 })
                 {
                     SetStatus(progress < 0 ? "Dönüştürülüyor / kapak ekleniyor" : "İndiriliyor", media[0].Title, progress);
                     UpdateLayout();
                     if (ResultsList.IsEnabled || OperationPanel.Visibility != Visibility.Visible || DownloadButton.Visibility != Visibility.Visible || DownloadButton.IsEnabled) return false;
+                    if (ProgressText.Text != (progress < 0 ? "" : "%37") || !DownloadsCard.IsVisible ||
+                        ResultsList.ActualHeight < 24 || !LayoutMatchesRequest()) return false;
                     downloadSurfaceLightRatio = Math.Max(downloadSurfaceLightRatio, LightPixelRatio(ResultsList));
                     dark &= DownloadProgress.Background is SolidColorBrush track && track.Color.R < 100 && track.Color.G < 100 && track.Color.B < 120;
                     // Text may be light, but an empty or disabled list background
@@ -43,6 +52,8 @@ public partial class MainWindow
         }
         finally
         {
+            history.Clear(); HistoryText.Text = ""; HistoryPanel.Visibility = Visibility.Collapsed;
+            LinkBox.Text = originalText;
             ResetFound(); ClearStatus(); SetBusyControls(false); UpdateSelection(); UpdateLayout();
         }
     }

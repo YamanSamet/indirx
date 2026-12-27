@@ -2,6 +2,7 @@ package com.indirx.app
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
@@ -24,6 +25,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
+import org.robolectric.shadows.ShadowAlertDialog
 import java.util.concurrent.TimeUnit
 import java.io.File
 import org.json.JSONArray
@@ -80,7 +82,9 @@ class MainActivityTest {
         }
         val texts = descendants(activity.window.decorView).filterIsInstance<TextView>().map { it.text.toString() }
         assertFalse("There must be no standalone bottom Downloads section", texts.contains("İndirmeler"))
-        assertEquals(1, texts.count { it == "Bulunan içerikler" })
+        assertEquals(1, descendants(activity.window.decorView).count { it.id == R.id.found_contents })
+        val heading = activity.findViewById<TextView>(R.id.collection_name)
+        assertTrue(inside(heading, found) && heading.text.isNotBlank())
     }
 
     private fun showMedia(activity: MainActivity, playlist: Boolean = false) {
@@ -118,7 +122,54 @@ class MainActivityTest {
             assertEquals(View.GONE, activity.findViewById<View>(R.id.download_status).visibility)
             val expected = if (playlist) 2 else 1
             assertEquals(expected, (activity.findViewById<ViewGroup>(R.id.found_results)).childCount)
+            assertEquals(if (playlist) "Test collection" else "Bulunan içerikler",
+                activity.findViewById<TextView>(R.id.collection_name).text.toString())
         }
+    }
+
+    @Test fun resultsGrowWithEachRowAndShrinkForTheLastPageOrASingleAvailableItem() {
+        val activity = launch()
+        val link = activity.findViewById<EditText>(R.id.link_input)
+        val found = activity.findViewById<ViewGroup>(R.id.found_contents)
+        val rows = activity.findViewById<ViewGroup>(R.id.found_results)
+        val next = activity.findViewById<Button>(R.id.page_next)
+        val all = activity.findViewById<Button>(R.id.select_all)
+        val download = activity.findViewById<Button>(R.id.start_download)
+        val url = "https://www.youtube.com/playlist?list=PLtest"
+        link.setText(url)
+        val items = (1..6).map { MediaItem("Video $it", url, "2:25") }
+        fun show(count: Int, playlist: Boolean = true): Int {
+            activity.displayFound(MediaResult("Liste", items.take(count), playlist))
+            layoutPhone(activity)
+            return found.height
+        }
+        val single = show(1, playlist = false)
+        val singleRowHeight = rows.height
+        assertTrue(singleRowHeight > 0)
+        assertEquals(single, show(1))
+        assertEquals(1, rows.childCount)
+        assertFalse(all.isShown)
+        assertFalse(next.isShown)
+        assertTrue(download.isEnabled)
+        var previousHeight = single
+        for (count in 2..5) {
+            val height = show(count)
+            assertEquals(count, rows.childCount)
+            assertTrue(height > previousHeight)
+            assertFalse(next.isShown)
+            previousHeight = height
+        }
+        val full = show(6)
+        assertTrue(next.isShown)
+        assertEquals(5, rows.childCount)
+        next.performClick()
+        layoutPhone(activity)
+        assertEquals(1, rows.childCount)
+        assertTrue(found.height < full)
+        assertEquals(single, show(1))
+        assertEquals(singleRowHeight, rows.height)
+        link.text.clear()
+        assertEquals(View.GONE, found.visibility)
     }
 
     @Test fun downloadConversionAndCompletionStayInsideFoundContents() {
@@ -134,6 +185,8 @@ class MainActivityTest {
         assertEquals(View.VISIBLE, activity.findViewById<View>(R.id.download_status).visibility)
         assertEquals("İndiriliyor", activity.findViewById<TextView>(R.id.download_status_text).text.toString())
         assertEquals(37, activity.findViewById<ProgressBar>(R.id.download_progress).progress)
+        assertEquals("%37", activity.findViewById<TextView>(R.id.progress_percent).text.toString())
+        assertFalse(activity.findViewById<Button>(R.id.choose_format).isEnabled)
         assertTrue(activity.findViewById<Button>(R.id.cancel_download).isEnabled)
         assertFalse(activity.findViewById<Button>(R.id.content_action).isEnabled)
         assertFalse(activity.findViewById<Button>(R.id.start_download).isEnabled)
@@ -143,6 +196,7 @@ class MainActivityTest {
         DownloadState.progress = -1
         tick()
         assertTrue(activity.findViewById<ProgressBar>(R.id.download_progress).isIndeterminate)
+        assertEquals(View.GONE, activity.findViewById<View>(R.id.progress_percent).visibility)
         assertEquals(View.VISIBLE, activity.findViewById<View>(R.id.cancel_download).visibility)
 
         DownloadState.status = "Tamamlandı"
@@ -152,6 +206,7 @@ class MainActivityTest {
         tick()
         assertEquals("Tamamlandı", activity.findViewById<TextView>(R.id.download_status_text).text.toString())
         assertEquals(View.GONE, activity.findViewById<View>(R.id.cancel_download).visibility)
+        assertTrue(activity.findViewById<Button>(R.id.choose_format).isEnabled)
         assertTrue(activity.findViewById<TextView>(R.id.download_history).text.contains("test.mp4"))
         assertEquals(View.VISIBLE, activity.findViewById<View>(R.id.start_download).visibility)
         assertSinglePanel(activity)
@@ -253,6 +308,133 @@ class MainActivityTest {
         assertFalse(action.isEnabled)
     }
 
+    @Test fun formatCanBeChosenBeforeLinkAndChangedAfterSelectionWithoutLosingResults() {
+        val prefs = RuntimeEnvironment.getApplication().getSharedPreferences("indirx", Context.MODE_PRIVATE)
+        prefs.edit().putString("tree", "content://test/folder").commit()
+        val activity = launch()
+        val preferences = activity.findViewById<View>(R.id.download_preferences)
+        val format = activity.findViewById<Button>(R.id.choose_format)
+        val modes = descendants(preferences).filterIsInstance<Button>()
+        fun setMode(name: String) = modes.single { it.text.toString() == name }.performClick()
+        fun choose(position: Int) {
+            format.performClick()
+            val dialog = ShadowAlertDialog.getLatestAlertDialog()
+            dialog.listView.performItemClick(null, position, position.toLong())
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+        assertTrue(format.isEnabled)
+        assertEquals(View.GONE, activity.findViewById<View>(R.id.found_contents).visibility)
+        setMode("Ses")
+        choose(5)
+        assertTrue(format.text.startsWith("WAV"))
+        showMedia(activity, playlist = true)
+        assertTrue(format.text.startsWith("WAV"))
+        val check = descendants(activity.findViewById(R.id.found_results)).filterIsInstance<CheckBox>().last()
+        check.performClick()
+        setMode("Video")
+        choose(1)
+        assertTrue(format.text.startsWith("MKV"))
+        setMode("Ses")
+        assertTrue(format.text.startsWith("WAV"))
+        setMode("Video")
+        assertTrue(check.isChecked)
+        activity.findViewById<Button>(R.id.start_download).performClick()
+        val command = requireNotNull(shadowOf(activity.application).nextStartedService)
+        assertEquals("video:mkv", command.getStringExtra("format"))
+        val queue = File(requireNotNull(command.getStringExtra("queuePath")))
+        try {
+            val items = JSONArray(queue.readText())
+            assertEquals(1, items.length())
+            assertEquals("Test video 2", items.getJSONObject(0).getString("title"))
+        } finally { queue.delete() }
+    }
+
+    @Test fun longPlaylistPagesPreserveSelectionAndQueueOrderIncludingDuplicateLinks() {
+        val prefs = RuntimeEnvironment.getApplication().getSharedPreferences("indirx", Context.MODE_PRIVATE)
+        prefs.edit().putString("tree", "content://test/folder").commit()
+        val activity = launch()
+        val url = "https://www.youtube.com/playlist?list=PLtest"
+        activity.findViewById<EditText>(R.id.link_input).setText(url)
+        activity.displayFound(MediaResult("Örnek liste", (1..12).map { MediaItem("Video $it", url, "5:15") }, true))
+        val next = activity.findViewById<Button>(R.id.page_next)
+        val previous = activity.findViewById<Button>(R.id.page_previous)
+        val action = activity.findViewById<Button>(R.id.start_download)
+        val all = activity.findViewById<Button>(R.id.select_all)
+        fun boxes() = descendants(activity.findViewById(R.id.found_results)).filterIsInstance<CheckBox>()
+        assertEquals(5, boxes().size)
+        assertFalse(previous.isEnabled)
+        next.performClick()
+        all.performClick()
+        assertEquals("12 içerik indir", action.text.toString())
+        next.performClick()
+        assertEquals(2, boxes().size)
+        assertTrue(boxes().all { it.isChecked })
+        assertFalse(next.isEnabled)
+        all.performClick()
+        assertFalse(action.isEnabled)
+        boxes().last().performClick()
+        previous.performClick()
+        previous.performClick()
+        assertTrue(boxes().none { it.isChecked })
+        boxes().first().performClick()
+        next.performClick()
+        previous.performClick()
+        assertTrue(boxes().first().isChecked)
+        assertEquals("2 içerik indir", action.text.toString())
+        action.performClick()
+        val command = requireNotNull(shadowOf(activity.application).nextStartedService)
+        val queue = File(requireNotNull(command.getStringExtra("queuePath")))
+        try {
+            val array = JSONArray(queue.readText())
+            assertEquals(listOf("Video 1", "Video 12"), (0 until array.length()).map {
+                array.getJSONObject(it).getString("title")
+            })
+        } finally { queue.delete() }
+    }
+
+    @Test fun missingFolderPromptsBeforeDownloadAndCancelPreservesSelection() {
+        val prefs = RuntimeEnvironment.getApplication().getSharedPreferences("indirx", Context.MODE_PRIVATE)
+        prefs.edit().remove("tree").commit()
+        val activity = launch()
+        showMedia(activity)
+        val download = activity.findViewById<Button>(R.id.start_download)
+        assertEquals("Klasör seç ve indir", download.text.toString())
+        download.performClick()
+        val picker = shadowOf(activity).nextStartedActivityForResult
+        assertEquals(Intent.ACTION_OPEN_DOCUMENT_TREE, picker.intent.action)
+        assertNull(shadowOf(activity.application).nextStartedService)
+        shadowOf(activity).receiveResult(picker.intent, android.app.Activity.RESULT_CANCELED, null)
+        assertTrue(download.isEnabled)
+        assertNull(shadowOf(activity.application).nextStartedService)
+        download.performClick()
+        val second = shadowOf(activity).nextStartedActivityForResult
+        val tree = Uri.parse("content://test/tree/music")
+        val answer = Intent().setData(tree).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        shadowOf(activity).receiveResult(second.intent, android.app.Activity.RESULT_OK, answer)
+        val command = requireNotNull(shadowOf(activity.application).nextStartedService)
+        assertEquals(tree.toString(), command.getStringExtra("tree"))
+        File(requireNotNull(command.getStringExtra("queuePath"))).delete()
+    }
+
+    @Test fun folderChangeOrStaleFolderResponseCannotStartADownload() {
+        val activity = launch()
+        val folder = activity.findViewById<Button>(R.id.choose_folder)
+        showMedia(activity)
+        val tree = Uri.parse("content://test/tree/music")
+        val answer = Intent().setData(tree).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        folder.performClick()
+        val picker = shadowOf(activity).nextStartedActivityForResult
+        shadowOf(activity).receiveResult(picker.intent, android.app.Activity.RESULT_OK, answer)
+        assertNull(shadowOf(activity.application).nextStartedService)
+        assertTrue(folder.text.contains("music"))
+        activity.getSharedPreferences("indirx", Context.MODE_PRIVATE).edit().remove("tree").commit()
+        activity.findViewById<Button>(R.id.start_download).performClick()
+        val again = shadowOf(activity).nextStartedActivityForResult
+        showMedia(activity)
+        shadowOf(activity).receiveResult(again.intent, android.app.Activity.RESULT_OK, answer)
+        assertNull(shadowOf(activity.application).nextStartedService)
+    }
+
     @Test fun changingOrClearingLinkResetsResultsAndCompletedStatusWithoutChangingPreferences() {
         val application: android.app.Application = RuntimeEnvironment.getApplication()
         val prefs = application.getSharedPreferences("indirx", Context.MODE_PRIVATE)
@@ -340,7 +522,7 @@ class MainActivityTest {
         decor.viewTreeObserver.dispatchOnGlobalLayout()
     }
 
-    @Test fun preferencesStayBelowLinkAndDownloadIsCenteredAboveVersion() {
+    @Test fun resultsOpenBetweenLinkAndPreferencesWithDownloadAtTheEndOfThePage() {
         val activity = launch()
         val root = activity.findViewById<LinearLayout>(R.id.main_content)
         val preferences = activity.findViewById<View>(R.id.download_preferences)
@@ -357,19 +539,24 @@ class MainActivityTest {
         assertEquals("İNDİRX ${BuildConfig.VERSION_NAME}", version.text.toString())
         assertEquals(View.VISIBLE, download.visibility)
         assertFalse(download.isEnabled)
+        layoutPhone(activity)
+        assertEquals(View.VISIBLE, preferences.visibility)
+        assertEquals(View.GONE, found.visibility)
+        assertTrue(preferences.top >= link.bottom)
+        assertTrue(footer.top >= preferences.bottom)
         for (playlist in listOf(false, true)) {
             showMedia(activity, playlist)
             layoutPhone(activity)
             shadowOf(Looper.getMainLooper()).idle()
-            assertEquals(root.indexOfChild(link) + 1, root.indexOfChild(preferences))
-            assertEquals(root.indexOfChild(preferences) + 1, root.indexOfChild(found))
+            assertEquals(root.indexOfChild(link) + 1, root.indexOfChild(found))
+            assertEquals(root.indexOfChild(found) + 1, root.indexOfChild(preferences))
             assertSame(download, footer.getChildAt(footer.childCount - 2))
             assertSame(version, footer.getChildAt(footer.childCount - 1))
             assertEquals(android.view.Gravity.CENTER_HORIZONTAL, (download.layoutParams as LinearLayout.LayoutParams).gravity)
             assertTrue(kotlin.math.abs(footer.width / 2 - download.left - download.width / 2) <= 1)
-            assertTrue(preferences.top >= link.bottom)
-            assertTrue(found.top >= preferences.bottom)
-            assertTrue(footer.top >= found.bottom)
+            assertTrue(found.top >= link.bottom)
+            assertTrue(preferences.top >= found.bottom)
+            assertTrue(footer.top >= preferences.bottom)
             assertTrue(version.top >= download.bottom)
             assertEquals(View.VISIBLE, download.visibility)
             assertEquals("İçerikleri bul", activity.findViewById<Button>(R.id.content_action).text.toString())

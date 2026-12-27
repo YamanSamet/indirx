@@ -16,7 +16,7 @@ internal static class UpdateTests
             assets = new[] { new { name, browser_download_url = url, digest = "sha256:" + hash, size = bytes.Length, state } }
         };
         const string name = "IndirX-0.2.15-Windows-x64-Setup.exe";
-        const string url = "https://github.com/sametyamanxx/indirx/releases/download/windows-v0.2.15/" + name;
+        const string url = "https://github.com/YamanSamet/indirx/releases/download/windows-v0.2.15/" + name;
         var valid = Release("windows-v0.2.15", name, url, digest);
         string Feed(params object[] releases) => JsonSerializer.Serialize(releases);
         check(Updates.Newer("0.2.10", "0.2.9") && !Updates.Newer("0.2.9", "0.2.10"), "numeric update version comparison");
@@ -31,6 +31,7 @@ internal static class UpdateTests
             Release("windows-v0.2.15", name, url, digest, state: "new"),
             Release("windows-v0.2.15", "Portable.zip", url, digest),
             Release("windows-v0.2.15", name, url.Replace("github.com", "evil.test"), digest),
+            Release("windows-v0.2.15", name, url.Replace("YamanSamet", "another-owner"), digest),
             Release("windows-v0.2.15", name, url.Replace("https://", "http://"), digest),
             Release("windows-v0.2.15", name, url, "invalid") })
             check(Updates.FindApp(Feed(invalid), "0.2.14") == null, "reject unsafe / wrong-platform / incomplete update");

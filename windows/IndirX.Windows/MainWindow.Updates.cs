@@ -57,7 +57,7 @@ public partial class MainWindow
             var message = (app != null ? $"İndirX {app.Version} mevcut.\n" : "") +
                 (engine != null ? $"İndirme altyapısı {engine} mevcut.\n" : "") +
                 "\nGüncellemeler yüklensin mi? Uygulama güncellemesi kurulum penceresini açar ve İndirX'i kapatır.";
-            if (MessageBox.Show(this, message, "Güncelleme mevcut", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+            if (new NoticeWindow(this, "Güncelleme mevcut", message, "Güncelle").ShowDialog() != true) return;
             operation = BusyAsync(async token =>
             {
                 using var client = Updates.CreateClient();

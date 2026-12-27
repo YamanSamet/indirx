@@ -8,8 +8,8 @@ namespace IndirX.Windows;
 
 internal static class NativeChrome
 {
-    private const int DarkMode = 20, OldDarkMode = 19, CaptionColor = 35, TextColor = 36, BorderColor = 34;
-    private const int Caption = 0x0020150F, Text = 0x00F4E8E2, Border = 0x004E392D;
+    private const int DarkMode = 20, OldDarkMode = 19, CornerPreference = 33, CaptionColor = 35, TextColor = 36, BorderColor = 34;
+    private const int Caption = 0x0020150F, Text = 0x00FFF2ED, Border = 0x00513A2C;
     private sealed class ThemeState { public int CaptionResult = int.MinValue; }
     private static readonly ConditionalWeakTable<Window, ThemeState> Themes = new();
 
@@ -30,6 +30,11 @@ internal static class NativeChrome
         Themes.GetValue(window, _ => new ThemeState()).CaptionResult = DwmSetWindowAttribute(handle, CaptionColor, ref caption, sizeof(int));
         DwmSetWindowAttribute(handle, TextColor, ref text, sizeof(int));
         DwmSetWindowAttribute(handle, BorderColor, ref border, sizeof(int));
+        if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000))
+        {
+            var rounded = 2; // DWMWCP_ROUND, even with a custom WindowChrome.
+            DwmSetWindowAttribute(handle, CornerPreference, ref rounded, sizeof(int));
+        }
     }
 
     public static bool IsDark(Window window)
@@ -61,6 +66,10 @@ internal static class NativeChrome
 
     [StructLayout(LayoutKind.Sequential)]
     private struct Rect { public int Left, Top, Right, Bottom; }
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MonitorInfo { public int Size; public Rect Monitor, Work; public int Flags; }
+    [DllImport("user32.dll")] private static extern nint MonitorFromWindow(nint window, int flags);
+    [DllImport("user32.dll")] private static extern bool GetMonitorInfoW(nint monitor, ref MonitorInfo info);
     [DllImport("user32.dll")] private static extern bool GetWindowRect(nint window, out Rect rectangle);
     [DllImport("user32.dll")] private static extern nint GetWindowDC(nint window);
     [DllImport("user32.dll")] private static extern int ReleaseDC(nint window, nint dc);
@@ -70,6 +79,17 @@ internal static class NativeChrome
     [DllImport("gdi32.dll")] private static extern nint SelectObject(nint dc, nint value);
     [DllImport("gdi32.dll")] private static extern bool DeleteObject(nint value);
     [DllImport("gdi32.dll")] private static extern bool DeleteDC(nint dc);
+
+    // Windows reports work areas in physical pixels, WPF lays out the window in DIPs.
+    public static (double Top, double Bottom) WorkArea(Window window)
+    {
+        var handle = new WindowInteropHelper(window).Handle;
+        var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+        if (handle == 0 || !GetMonitorInfoW(MonitorFromWindow(handle, 2), ref info))
+            return (SystemParameters.WorkArea.Top, SystemParameters.WorkArea.Bottom);
+        var scale = System.Windows.Media.VisualTreeHelper.GetDpi(window).DpiScaleY;
+        return (Math.Ceiling(info.Work.Top / scale), Math.Floor(info.Work.Bottom / scale));
+    }
 
     // Capture only our window, including its native title bar, for smoke-test review.
     public static void SaveWindowImage(Window window, string file)

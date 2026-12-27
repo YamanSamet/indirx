@@ -2,9 +2,9 @@
   <PropertyGroup>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <Version>0.2.27</Version>
+    <Version>0.2.28</Version>
     <Authors>İndirX contributors</Authors>
-    <RepositoryUrl>https://github.com/sametyamanxx/indirx</RepositoryUrl>
+    <RepositoryUrl>https://github.com/YamanSamet/indirx</RepositoryUrl>
     <PackageLicenseExpression>GPL-3.0-or-later</PackageLicenseExpression>
     <Deterministic>true</Deterministic>
   </PropertyGroup>

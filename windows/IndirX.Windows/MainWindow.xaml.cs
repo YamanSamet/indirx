@@ -8,6 +8,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Shell;
 using IndirX.Core;
 using Microsoft.Win32;
 
@@ -47,15 +48,35 @@ public partial class MainWindow : Window
         AudioMode.IsChecked = settings.AudioMode;
         VideoMode.IsChecked = !settings.AudioMode;
         RefreshFormat();
-        FolderText.Text = "Kayıt yeri: " + settings.Folder;
+        FolderPath.Text = settings.Folder;
         initialized = true;
         UpdateSelection();
+        LocationChanged += (_, _) => UpdateHeightLimit();
+        DpiChanged += (_, _) => UpdateHeightLimit();
+        SizeChanged += (_, change) =>
+        {
+            if (!change.HeightChanged || WindowState != WindowState.Normal || !IsLoaded) return;
+            // Growing downwards near the taskbar must not push the download button off screen.
+            var area = NativeChrome.WorkArea(this);
+            if (Top + ActualHeight > area.Bottom) Top = Math.Max(area.Top, area.Bottom - ActualHeight);
+        };
     }
 
     protected override void OnSourceInitialized(EventArgs e)
     {
         base.OnSourceInitialized(e);
         NativeChrome.Apply(this);
+        UpdateHeightLimit();
+    }
+
+    private void UpdateHeightLimit()
+    {
+        if (WindowState != WindowState.Normal) return;
+        var area = NativeChrome.WorkArea(this);
+        var limit = Math.Min(660, area.Bottom - area.Top);
+        if (MaxHeight == limit) return;
+        MaxHeight = limit;
+        FitContent();
     }
 
     protected override void OnContentRendered(EventArgs e)
@@ -77,22 +98,38 @@ public partial class MainWindow : Window
         var chooseFolder = Position(ChooseFolderButton);
         var logo = Position(BrandLogo);
         var title = Position(BrandTitle);
-        return BrandLogo.ActualWidth >= 64 &&
-            Math.Abs(logo.X + BrandLogo.ActualWidth / 2 - MainLayout.ActualWidth / 2) < 2 &&
-            Math.Abs(title.X + BrandTitle.ActualWidth / 2 - MainLayout.ActualWidth / 2) < 2 &&
-            title.Y >= logo.Y + BrandLogo.ActualHeight &&
-            FolderText.FontSize == PreferencesHeading.FontSize &&
-            Math.Abs(format.X + FormatBox.ActualWidth / 2 - MainLayout.ActualWidth / 2) < 2 &&
-            Math.Abs(chooseFolder.X + ChooseFolderButton.ActualWidth / 2 - MainLayout.ActualWidth / 2) < 2 &&
+        var origin = MainLayout.TranslatePoint(new Point(), this);
+        var center = MainLayout.ActualWidth / 2;
+        var brandFits = CompactBrand
+            ? BrandLogo.ActualWidth >= 36 && logo.X + BrandLogo.ActualWidth < title.X &&
+                Math.Abs((logo.X + title.X + BrandTitle.ActualWidth) / 2 - center) < 2
+            : BrandLogo.ActualWidth >= 64 && Math.Abs(logo.X + BrandLogo.ActualWidth / 2 - center) < 2 &&
+                Math.Abs(title.X + BrandTitle.ActualWidth / 2 - center) < 2 && title.Y >= logo.Y + BrandLogo.ActualHeight;
+        var cardsFit = DownloadsCard.IsVisible
+            ? downloads.Y + 1 >= link.Y + LinkCard.ActualHeight && Math.Abs(downloads.X - link.X) < 2 &&
+                Math.Abs(DownloadsCard.ActualWidth - LinkCard.ActualWidth) < 2 &&
+                preferences.Y + 1 >= downloads.Y + DownloadsCard.ActualHeight
+            : items.Count == 0 && preferences.Y + 1 >= link.Y + LinkCard.ActualHeight &&
+                preferences.Y - link.Y - LinkCard.ActualHeight < 15;
+        return WindowChrome.GetWindowChrome(this) is { } chrome && chrome.CornerRadius.TopLeft > 0 &&
+            ActualHeight <= MaxHeight + 1 && brandFits && cardsFit && LinkBox.IsVisible && FormatBox.IsVisible &&
+            origin.X > 0 && origin.Y > 0 && origin.Y + MainLayout.ActualHeight < ActualHeight &&
+            chrome.CaptionHeight >= origin.Y + title.Y + BrandTitle.ActualHeight &&
+            chrome.CaptionHeight <= origin.Y + link.Y + 1 &&
+            WindowChrome.GetIsHitTestVisibleInChrome(CloseWindowButton) &&
+            WindowChrome.GetIsHitTestVisibleInChrome(MinimizeWindowButton) &&
+            FormatBox.SelectedItem is MediaFormat selectedFormat &&
+            FormatBox.Template.FindName("SelectedFormat", FormatBox) is TextBlock displayed &&
+            displayed.Text == selectedFormat.Name && displayed.ActualHeight <= FormatBox.ActualHeight &&
+            Math.Abs(format.X - chooseFolder.X) < 2 &&
+            Math.Abs(FormatBox.ActualWidth - ChooseFolderButton.ActualWidth) < 2 &&
+            format.X >= Position(AudioMode).X + AudioMode.ActualWidth &&
             folder.Y + 1 >= format.Y + FormatBox.ActualHeight &&
-            chooseFolder.Y + 1 >= folder.Y + FolderText.ActualHeight &&
+            chooseFolder.X >= folder.X + FolderText.ActualWidth &&
+            chooseFolder.Y + ChooseFolderButton.ActualHeight <= preferences.Y + PreferencesCard.ActualHeight &&
             Math.Abs(link.X - preferences.X) < 2 &&
             Math.Abs(LinkCard.ActualWidth - PreferencesCard.ActualWidth) < 2 &&
-            preferences.Y + 1 >= link.Y + LinkCard.ActualHeight &&
-            Math.Abs(downloads.X - link.X) < 2 &&
-            Math.Abs(DownloadsCard.ActualWidth - LinkCard.ActualWidth) < 2 &&
-            downloads.Y + 1 >= preferences.Y + PreferencesCard.ActualHeight &&
-            footer.Y + 1 >= Math.Max(preferences.Y + PreferencesCard.ActualHeight, downloads.Y + DownloadsCard.ActualHeight) &&
+            footer.Y + 1 >= preferences.Y + PreferencesCard.ActualHeight &&
             footer.Y + FooterPanel.ActualHeight <= MainLayout.ActualHeight + 1 &&
             DownloadButton.IsVisible &&
             VersionText.Text == $"İNDİRX {Assembly.GetExecutingAssembly().GetName().Version?.ToString(3)}";
@@ -101,11 +138,12 @@ public partial class MainWindow : Window
     private bool ResultsStayInFlow(string? previewFile)
     {
         // Exercise the real renderer and routed wheel event, without network or
-        // settings writes. Single media stays compact; playlists fill the column.
+        // settings writes. Short lists fit their rows; long ones scroll in place.
         if (items.Count != 0 || history.Count != 0 || cancellation != null) return false;
         try
         {
-            foreach (var (collection, count) in new[] { (false, 1), (true, 1), (true, 500), (false, 1) })
+            var previousHeight = ActualHeight;
+            foreach (var (collection, count) in new[] { (false, 1), (true, 1), (true, 2), (true, 3), (true, 4), (true, 5), (true, 6), (true, 7), (true, 500), (false, 1) })
             {
                 var media = Enumerable.Range(1, count)
                     .Select(index => new MediaItem($"Örnek video {index} — yerleşim testi", "https://www.youtube.com/watch?v=BaW_jenozKc", "0:30")).ToArray();
@@ -116,13 +154,19 @@ public partial class MainWindow : Window
                     resultsLayoutDetail = $"Controls: left bottom {Position(PreferencesCard).Y + PreferencesCard.ActualHeight}, right bottom {Position(DownloadsCard).Y + DownloadsCard.ActualHeight}, footer {Position(FooterPanel).Y}, layout height {MainLayout.ActualHeight}";
                     return false;
                 }
+                var showSelection = collection && count > 1;
                 if (!ResultsPanel.IsDescendantOf(DownloadsCard) || ResultsList.Items.Count != media.Length ||
-                    EmptyContentHint.Visibility != Visibility.Collapsed || OperationPanel.Visibility != Visibility.Collapsed ||
-                    PlaylistHeader.Visibility != (collection ? Visibility.Visible : Visibility.Collapsed) ||
-                    (!collection && SelectionText.Text.Length != 0)) { resultsLayoutDetail = $"Flow: playlist={collection}"; return false; }
-                if (previewFile != null)
+                    !DownloadsCard.IsVisible || OperationPanel.Visibility != Visibility.Collapsed ||
+                    PlaylistHeader.Visibility != (showSelection ? Visibility.Visible : Visibility.Collapsed) ||
+                    (!showSelection && SelectionText.Text.Length != 0)) { resultsLayoutDetail = $"Flow: playlist={collection}"; return false; }
+                if (previewFile != null && (!collection || count == 500))
                     SaveThemePreview(collection ? previewFile.Replace(".detected.png", ".playlist.png") : previewFile);
-                if (collection)
+                if (count == 1 && (DownloadsCard.ActualHeight > ResultsList.ActualHeight + 68 || ActualHeight >= 610))
+                    { resultsLayoutDetail = $"Too much space for one item: card={DownloadsCard.ActualHeight}, height={ActualHeight}"; return false; }
+                if (count > 1 && ActualHeight + 1 < previousHeight)
+                    { resultsLayoutDetail = $"Shrank at {count} items: height={ActualHeight}, previous={previousHeight}"; return false; }
+                previousHeight = ActualHeight;
+                if (showSelection)
                 {
                     if (ResultsList.ActualHeight < 30 || ResultsList.ActualHeight > DownloadsViewport.ActualHeight + 2) { resultsLayoutDetail = $"List viewport"; return false; }
                     if (items.Any(item => item.Selected)) return false;
@@ -130,7 +174,7 @@ public partial class MainWindow : Window
                     if (!items.All(item => item.Selected)) return false;
                     SelectAll_Click(this, new RoutedEventArgs());
                     if (items.Any(item => item.Selected)) return false;
-                    if (count > 1 && !PlaylistWheelMatches()) { resultsLayoutDetail = $"Wheel"; return false; }
+                    if (count == 500 && !PlaylistWheelMatches()) return false;
                 }
                 else
                 {
@@ -138,7 +182,7 @@ public partial class MainWindow : Window
                         Math.Abs(ResultsList.ActualHeight - row.ActualHeight) > 2) { resultsLayoutDetail = $"Single: list={ResultsList.ActualHeight}, row={(ResultsList.ItemContainerGenerator.ContainerFromIndex(0) as ListBoxItem)?.ActualHeight}, card={DownloadsCard.ActualHeight}"; return false; }
                 }
             }
-            resultsLayoutDetail = "PASS: controls and footer fit with single items and scrollable playlists";
+            resultsLayoutDetail = "PASS: automatic sizing for 1-7 items, scrolling at 500, return to one item";
             return true;
         }
         finally { ResetFound(); ClearStatus(); UpdateLayout(); }
@@ -146,22 +190,32 @@ public partial class MainWindow : Window
 
     private bool PlaylistWheelMatches()
     {
-        if (ResultsList.Template.FindName("PART_ScrollViewer", ResultsList) is not ScrollViewer scroller || scroller.ScrollableHeight <= 0) return false;
-        scroller.ScrollToTop(); UpdateLayout();
+        if (ResultsList.Template.FindName("PART_ScrollViewer", ResultsList) is not ScrollViewer scroller)
+        {
+            resultsLayoutDetail = "Missing scroll viewer";
+            return false;
+        }
         var footerPosition = Position(FooterPanel);
+        bool Failed(string step)
+        {
+            resultsLayoutDetail = $"{step}: count={items.Count}, height={ResultsList.ActualHeight}, viewport={scroller.ViewportHeight}, scrollable={scroller.ScrollableHeight}, offset={scroller.VerticalOffset}, footer={footerPosition} -> {Position(FooterPanel)}";
+            return false;
+        }
+        if (ResultsList.ActualHeight < Math.Max(30, MaxHeight - 430) || scroller.ScrollableHeight <= 0) return Failed("List bounds");
+        scroller.ScrollToTop(); UpdateLayout();
         var wheel = new MouseWheelEventArgs(Mouse.PrimaryDevice, Environment.TickCount, -120) { RoutedEvent = Mouse.PreviewMouseWheelEvent };
         ResultsList.RaiseEvent(wheel); UpdateLayout();
-        if (!wheel.Handled || scroller.VerticalOffset <= 0 || Position(FooterPanel) != footerPosition) return false;
+        if (!wheel.Handled || scroller.VerticalOffset <= 0 || Position(FooterPanel) != footerPosition) return Failed("Wheel down");
         scroller.ScrollToEnd(); UpdateLayout();
         wheel = new MouseWheelEventArgs(Mouse.PrimaryDevice, Environment.TickCount, -120) { RoutedEvent = Mouse.PreviewMouseWheelEvent };
         ResultsList.RaiseEvent(wheel); UpdateLayout();
-        if (!wheel.Handled || Position(FooterPanel) != footerPosition) return false;
+        if (!wheel.Handled || Position(FooterPanel) != footerPosition) return Failed("Wheel at end");
         wheel = new MouseWheelEventArgs(Mouse.PrimaryDevice, Environment.TickCount, 120) { RoutedEvent = Mouse.PreviewMouseWheelEvent };
         var bottom = scroller.VerticalOffset;
         ResultsList.RaiseEvent(wheel); UpdateLayout();
-        var correct = wheel.Handled && scroller.VerticalOffset < bottom && Position(FooterPanel) == footerPosition;
+        if (!wheel.Handled || scroller.VerticalOffset >= bottom || Position(FooterPanel) != footerPosition) return Failed($"Wheel up from {bottom}");
         scroller.ScrollToTop(); UpdateLayout();
-        return correct;
+        return true;
     }
 
     private static bool HasFolderOpenButton(DependencyObject parent)
@@ -178,10 +232,10 @@ public partial class MainWindow : Window
         ToolsPresent = new[] { "yt-dlp.exe", "ffmpeg.exe", "ffprobe.exe", "deno.exe" }.All(file => File.Exists(Path.Combine(tools, file))),
         Background = Background.ToString(), Format = (FormatBox.SelectedItem as MediaFormat)?.Name,
         DownloadEnabled = DownloadButton.IsEnabled,
-        ContentActionFlowCorrect = ContentActionFlowMatches(),
+        ContentActionFlowCorrect = ContentActionFlowMatches(detectedPreview),
         WindowIconPresent = Icon != null, BrandLogoPresent = BrandLogo.Source != null,
         LayoutCorrect = WindowState == WindowState.Normal && ResizeMode == ResizeMode.CanMinimize &&
-            Width == 760 && Height == 660 && CaptionPanel.Children.Count == 2 && CloseWindowButton.IsVisible && MinimizeWindowButton.IsVisible && LayoutMatchesRequest(), FolderOpenRemoved = !HasFolderOpenButton(this),
+            Width == 760 && MaxHeight <= 660 && ActualHeight < 500 && CaptionPanel.Children.Count == 2 && CloseWindowButton.IsVisible && MinimizeWindowButton.IsVisible && LayoutMatchesRequest(), FolderOpenRemoved = !HasFolderOpenButton(this),
         ResultsFlowCorrect = ResultsStayInFlow(detectedPreview),
         UpdateControlsRemoved = !HasRemovedText(this),
         ResultsLayoutDetail = resultsLayoutDetail,
@@ -257,13 +311,30 @@ public partial class MainWindow : Window
         UpdateSelection();
     }
 
+    private bool ShortScreen => MaxHeight < 540 || (items.Count > 0 && MaxHeight < 615);
+    private bool CompactBrand => items.Count > 4 || ShortScreen;
+
+    private void FitContent()
+    {
+        var compact = CompactBrand;
+        // Reclaim header space as the list grows; short lists use only their measured height.
+        BrandRow.Height = new GridLength(ShortScreen ? 56 : items.Count switch { <= 4 => 110, 5 => 78, 6 => 52, _ => 56 });
+        BrandPanel.Orientation = compact ? Orientation.Horizontal : Orientation.Vertical;
+        BrandTitle.Margin = compact ? new Thickness(10, 0, 0, 0) : new Thickness(0, 2, 0, 0);
+        BrandLogo.Width = BrandLogo.Height = compact ? 40 : 64;
+        LogoFrame.CornerRadius = new CornerRadius(compact ? 9 : 14);
+        LinkHeading.Visibility = items.Count > 6 || ShortScreen ? Visibility.Collapsed : Visibility.Visible;
+        WindowChrome.GetWindowChrome(this)!.CaptionHeight = BrandRow.Height.Value + 10;
+    }
+
     private void ResetFound()
     {
         resolvedLink = null;
         items.Clear(); playlist = false;
         ResultsPanel.Visibility = PlaylistHeader.Visibility = Visibility.Collapsed;
-        EmptyContentHint.Visibility = Visibility.Visible;
+        DownloadsCard.Visibility = OperationPanel.Visibility;
         CollectionTitle.Text = "";
+        FitContent();
         UpdateSelection();
     }
 
@@ -271,7 +342,7 @@ public partial class MainWindow : Window
     {
         items.Clear();
         resolvedLink = LinkBox.Text;
-        playlist = found.IsPlaylist;
+        playlist = found.IsPlaylist && found.Items.Count > 1;
         CollectionTitle.Text = playlist ? found.Title : "";
         foreach (var item in found.Items)
         {
@@ -281,7 +352,7 @@ public partial class MainWindow : Window
         }
         ResultsPanel.Visibility = Visibility.Visible;
         PlaylistHeader.Visibility = playlist ? Visibility.Visible : Visibility.Collapsed;
-        EmptyContentHint.Visibility = Visibility.Collapsed;
+        FitContent();
         UpdateSelection();
         ClearStatus();
         if (items.Count > 0) ResultsList.ScrollIntoView(items[0]);
@@ -310,13 +381,15 @@ public partial class MainWindow : Window
 
     private void UpdateSelection()
     {
-        SelectionText.Text = playlist ? $"{items.Count} içerik • {items.Count(item => item.Selected)} seçili" : "";
-        SelectAllButton.Content = items.Count > 0 && items.All(item => item.Selected) ? "Tümünü Kaldır" : "Tümünü Seç";
+        var selected = items.Count(item => item.Selected);
+        SelectionText.Text = playlist ? $"{items.Count} içerik • {selected} seçili" : "";
+        SelectAllButton.Content = selected > 0 && selected == items.Count ? "Tümünü kaldır" : "Tümünü seç";
         var idle = cancellation == null && ControlsPanel.IsEnabled;
         ContentActionButton.Content = "İçerikleri bul";
         ContentActionButton.IsEnabled = idle && !string.IsNullOrWhiteSpace(LinkBox.Text);
         DownloadButton.Visibility = Visibility.Visible;
-        DownloadButton.IsEnabled = idle && HasCurrentResults && items.Any(item => item.Selected);
+        DownloadButton.Content = playlist && selected > 0 ? $"{selected} içerik indir" : "İndir";
+        DownloadButton.IsEnabled = idle && HasCurrentResults && selected > 0;
     }
 
     private void Mode_Changed(object sender, RoutedEventArgs e)
@@ -347,7 +420,7 @@ public partial class MainWindow : Window
         if (Directory.Exists(settings.Folder)) dialog.InitialDirectory = settings.Folder;
         if (dialog.ShowDialog(this) != true) return;
         settings = settings with { Folder = dialog.FolderName };
-        FolderText.Text = "Kayıt yeri: " + settings.Folder;
+        FolderPath.Text = settings.Folder;
         SaveSettings();
     }
 
@@ -355,7 +428,7 @@ public partial class MainWindow : Window
     {
         try { store.Save(settings); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-        { MessageBox.Show(this, "Tercihler kaydedilemedi: " + error.Message, "İndirX", MessageBoxButton.OK, MessageBoxImage.Warning); }
+        { new NoticeWindow(this, "Tercihler kaydedilemedi", error.Message).ShowDialog(); }
     }
 
     private async Task DownloadAsync()
@@ -456,7 +529,10 @@ public partial class MainWindow : Window
     private void SetStatus(string status, string? detail, double progress = -1)
     {
         OperationPanel.Visibility = Visibility.Visible;
+        DownloadsCard.Visibility = Visibility.Visible;
+        DownloadsHeading.Text = items.Count == 0 ? "İşlem durumu" : "Bulunan içerikler";
         StatusText.Text = status; DetailText.Text = detail ?? "";
+        ProgressText.Text = progress > 0 ? $"%{progress:0}" : "";
         DownloadProgress.IsIndeterminate = progress < 0;
         if (progress >= 0) DownloadProgress.Value = progress;
     }
@@ -464,7 +540,9 @@ public partial class MainWindow : Window
     private void ClearStatus()
     {
         OperationPanel.Visibility = Visibility.Collapsed;
-        StatusText.Text = DetailText.Text = "";
+        DownloadsCard.Visibility = items.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        DownloadsHeading.Text = "Bulunan içerikler";
+        StatusText.Text = DetailText.Text = ProgressText.Text = "";
         DownloadProgress.IsIndeterminate = false;
         DownloadProgress.Value = 0;
     }
@@ -479,17 +557,25 @@ public partial class MainWindow : Window
         return message.Length > 1800 ? message[^1800..] : message;
     }
 
-    private void ShowError(Exception error) => MessageBox.Show(this, Explain(error), "İndirX", MessageBoxButton.OK, MessageBoxImage.Warning);
+    private void ShowError(Exception error) => new NoticeWindow(this, "İşlem tamamlanamadı", Explain(error)).ShowDialog();
 
     private async void Window_Closing(object? sender, CancelEventArgs e)
     {
         if (closing) return;
         if (cancellation == null) return;
         e.Cancel = true;
-        if (MessageBox.Show(this, "Devam eden işlem iptal edilip uygulama kapatılsın mı?", "İndirX", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        var prompt = new NoticeWindow(this, "İndirX kapatılsın mı?",
+            "Devam eden işlem iptal edilecek. Tamamlanan dosyalar korunacak.", "İptal et ve kapat");
+        if (prompt.ShowDialog() != true) return;
         closing = true;
-        cancellation.Cancel();
-        if (operation != null) await operation;
+        // The operation may have completed while the confirmation was open.
+        cancellation?.Cancel();
+        if (operation is not { IsCompleted: false } pending)
+        {
+            e.Cancel = false;
+            return;
+        }
+        await pending;
         Close();
     }
 }

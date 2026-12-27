@@ -24,7 +24,7 @@ import java.util.concurrent.atomic.AtomicInteger
 @LooperMode(LooperMode.Mode.PAUSED)
 class UpdatesTest {
     private val hash = "a".repeat(64)
-    private fun release(version: String = "0.2.10", tag: String = "v$version", url: String = "https://github.com/sametyamanxx/indirx/releases/download/v$version/IndirX-$version.apk", digest: String = "sha256:$hash", prerelease: Boolean = false, draft: Boolean = false, state: String = "uploaded") =
+    private fun release(version: String = "0.2.10", tag: String = "v$version", url: String = "https://github.com/YamanSamet/indirx/releases/download/v$version/IndirX-$version.apk", digest: String = "sha256:$hash", prerelease: Boolean = false, draft: Boolean = false, state: String = "uploaded") =
         JSONObject().put("tag_name", tag).put("prerelease", prerelease).put("draft", draft).put("assets", JSONArray().put(
             JSONObject().put("name", "IndirX-$version.apk").put("browser_download_url", url).put("digest", digest).put("size", 123).put("state", state)))
 
@@ -38,7 +38,8 @@ class UpdatesTest {
     @Test fun unsafeWrongPlatformAndIncompleteUpdatesAreIgnored() {
         for (item in listOf(release(tag = "windows-v0.2.10"), release(tag = "v0.2.10-beta"), release(prerelease = true),
                 release(draft = true), release(state = "new"), release(url = "https://evil.test/app.apk"),
-                release(url = "http://github.com/sametyamanxx/indirx/releases/download/v0.2.10/IndirX-0.2.10.apk"), release(digest = "sha256:bad"))) {
+                release(url = "http://github.com/YamanSamet/indirx/releases/download/v0.2.10/IndirX-0.2.10.apk"),
+                release(url = "https://github.com/sametyamanxx/indirx/releases/download/v0.2.10/IndirX-0.2.10.apk"), release(digest = "sha256:bad"))) {
             assertNull(UpdatePolicy.findApp(JSONArray().put(item).toString(), "0.2.9"))
         }
         assertNotNull(UpdatePolicy.findApp(JSONArray().put(release()).put(release(version = "9.0.0", state = "new")).toString(), "0.2.9"))
@@ -48,7 +49,7 @@ class UpdatesTest {
         try {
             val bytes = "fixture bytes".toByteArray(); file.writeBytes(bytes)
             val hash = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it.toInt() and 255) }
-            val update = AppUpdate("0.2.10", "https://github.com/sametyamanxx/indirx/releases/download/v0.2.10/IndirX-0.2.10.apk", bytes.size.toLong(), hash)
+            val update = AppUpdate("0.2.10", "https://github.com/YamanSamet/indirx/releases/download/v0.2.10/IndirX-0.2.10.apk", bytes.size.toLong(), hash)
             UpdatePolicy.verify(file, update)
             for (bad in listOf(update.copy(sha256 = "0".repeat(64)), update.copy(size = bytes.size + 1L))) {
                 try { UpdatePolicy.verify(file, bad); fail("Invalid bytes must be rejected") } catch (_: IllegalArgumentException) { }
